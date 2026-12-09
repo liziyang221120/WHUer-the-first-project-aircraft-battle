@@ -1,0 +1,5 @@
+/raylib/
+*.exe
+*.o
+/data/ranking.txt
+/data/ranking.tmp
