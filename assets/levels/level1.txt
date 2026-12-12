@@ -1,0 +1,10 @@
+# time TYPE x y speed count spacing
+# Training: central fire upgrades followed by small formations.
+1 LINE 240 100 55 1 0
+4 LINE 240 100 55 1 0
+7 LINE 100 -20 65 4 90
+11 SINE 160 -20 55 2 160
+15 LINE 80 -20 70 5 80
+19 CHASE 100 -20 60 2 280
+23 SHOOT 180 -20 48 2 120
+27 LINE 100 -20 80 4 90

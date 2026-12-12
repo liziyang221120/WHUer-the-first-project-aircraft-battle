@@ -1,0 +1,7 @@
+# time TYPE x y speed count spacing
+# Two fire upgrades before the boss enters.
+1 LINE 240 100 45 1 0
+4 LINE 240 100 45 1 0
+7 SINE 240 100 35 1 0
+10 CHASE 240 100 25 1 0
+16 BOSS 240 -60 100 1 0

@@ -1,7 +1,7 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-set "sources=src/main.c"
+set "sources=src/main.c src/level.c src/enemy.c src/waves.c src/bullet.c src/player.c src/drops.c src/collision.c src/ranking.c src/perf.c"
 set "flags=-O0 -g"
 if /I "%~1"=="release" set "flags=-O2 -DNDEBUG"
 gcc -std=c99 -Wall -Wextra %flags% -Isrc -Iraylib/include %sources% ^
