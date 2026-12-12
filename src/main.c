@@ -111,7 +111,7 @@ static void DrawPlayHud(const GameSession *game)
                              : ((boss->attackStep - 1) % 2 == 0 ? "SPREAD" : "AIMED");
         DrawText(TextFormat("BOSS %d/%d   %s   %s", boss->hp, boss->maxHp,
                             boss->raging ? "RAGE" : "NORMAL", attack),
-                 60, 91, 14, color);
+                 60, 96, 14, color);
         DrawRectangle(60, 112, 360, 6, LIGHTGRAY);
         DrawRectangle(60, 112, (int)filled, 6, color);
     }
