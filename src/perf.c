@@ -1,4 +1,5 @@
 #include "perf.h"
+#include "ui_text.h"
 #include "collision.h"
 #include "raylib.h"
 
@@ -214,37 +215,37 @@ void PerfDrawHud(const GameSession *game, const PerfStats *stats)
     int visible = PerfVisibleBullets(&game->bullets);
     DrawRectangle(8, 128, 464, 136, (Color){255, 255, 255, 235});
     DrawRectangleLines(8, 128, 464, 136, GRAY);
-    DrawText("PERFORMANCE TEST  (F10 exit)", 16, 134, 18, DARKBLUE);
-    DrawText(TextFormat("Visible bullets %d / target %d   Active %d",
+    UiDrawText("性能测试  （F10 返回主菜单）", 16, 134, 18, DARKBLUE);
+    UiDrawText(TextFormat("可见子弹 %d / 目标 %d   活跃 %d",
                         visible, PERF_TARGET_BULLETS, game->bullets.count),
              16, 158, 16, DARKGRAY);
 
     if (stats->elapsed <= (float)PERF_WARMUP_SECONDS) {
-        DrawText(TextFormat("Warm-up %.1f / %d s", stats->elapsed, PERF_WARMUP_SECONDS),
+        UiDrawText(TextFormat("预热中 %.1f / %d 秒", stats->elapsed, PERF_WARMUP_SECONDS),
                  16, 180, 16, MAROON);
     } else if (!stats->finished) {
-        DrawText(TextFormat("Sampling %.1f / %d s",
+        UiDrawText(TextFormat("采样中 %.1f / %d 秒",
                             stats->elapsed - (float)PERF_WARMUP_SECONDS,
                             PERF_SAMPLE_SECONDS),
                  16, 180, 16, DARKGREEN);
     } else {
-        DrawText("Done. Raw data saved to data/perf.csv", 16, 180, 16, DARKGREEN);
+        UiDrawText("采样完成，结果文件 data/perf.csv", 16, 180, 16, DARKGREEN);
     }
 
     if (stats->finished) {
-        DrawText(TextFormat("Avg FPS %.1f   P95 %.2f ms   Max %.2f ms",
+        UiDrawText(TextFormat("平均帧率 %.1f   P95 %.2f毫秒   最慢 %.2f毫秒",
                             stats->avgFps, stats->p95Ms, stats->maxMs),
-                 16, 202, 15, DARKGRAY);
+                 16, 202, 14, DARKGRAY);
     } else {
-        DrawText(TextFormat("Avg FPS %.1f   Max %.2f ms   P95 after 60 s",
+        UiDrawText(TextFormat("平均帧率 %.1f   最慢 %.2f毫秒   P95 采样后显示",
                             stats->avgFps, stats->maxMs),
-                 16, 202, 15, DARKGRAY);
+                 16, 202, 14, DARKGRAY);
     }
-    DrawText(TextFormat("Over 16.67 ms %.1f%%   Visible min/max %d / %d",
+    UiDrawText(TextFormat("超时帧 %.1f%%   可见子弹 最少 %d / 最多 %d",
                         stats->slowRatio,
                         stats->visibleMin < 0 ? 0 : stats->visibleMin,
                         stats->visibleMax),
-             16, 224, 15, DARKGRAY);
-    DrawText("Arrows move. Collisions stay active. No win/lose, no ranking.",
+             16, 224, 14, DARKGRAY);
+    UiDrawText("自动压力场景，碰撞持续运行，成绩不计入排行榜",
              16, 246, 12, GRAY);
 }

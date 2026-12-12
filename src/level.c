@@ -6,16 +6,17 @@
 
 static const char *levelPaths[LEVEL_COUNT] = {
     "assets/levels/level1.txt", "assets/levels/level2.txt",
-    "assets/levels/level3.txt", "assets/levels/boss.txt"
+    "assets/levels/level3.txt", "assets/levels/boss.txt",
+    "assets/levels/custom.txt"
 };
 static const char *levelNames[LEVEL_COUNT] = {
-    "Level 1 - First Flight", "Level 2 - Crossfire",
-    "Level 3 - Formation", "Level 4 - Boss"
+    "第 1 关 · 初次起飞", "第 2 关 · 交叉火力",
+    "第 3 关 · 编队突袭", "第 4 关 · 首领决战", "第 5 关 · 自定义关卡"
 };
 
 const char *LevelName(int index)
 {
-    return index >= 0 && index < LEVEL_COUNT ? levelNames[index] : "Unknown level";
+    return index >= 0 && index < LEVEL_COUNT ? levelNames[index] : "未知关卡";
 }
 
 const char *LevelPath(int index)
@@ -26,13 +27,13 @@ const char *LevelPath(int index)
 int LevelStart(GameSession *game, int index, char *error, size_t errorSize)
 {
     if (index < 0 || index >= LEVEL_COUNT) {
-        snprintf(error, errorSize, "Invalid level index.");
+        snprintf(error, errorSize, "关卡编号无效。");
         return 0;
     }
     WaveSet loaded;
     if (!WaveLoad(&loaded, LevelPath(index), error, errorSize)) return 0;
-    if (loaded.hasBoss != (index == LEVEL_COUNT - 1)) {
-        snprintf(error, errorSize, "Levels 1..3 need ordinary enemies; level 4 needs one final BOSS.");
+    if ((index < 3 && loaded.hasBoss) || (index == 3 && !loaded.hasBoss)) {
+        snprintf(error, errorSize, "前 3 关应使用普通敌机，第 4 关须以一架首领收尾。");
         return 0;
     }
     *game = (GameSession){0};

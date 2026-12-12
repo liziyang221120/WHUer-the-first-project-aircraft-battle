@@ -8,7 +8,7 @@ enum { RANKING_CAP = 10 };
 #define RANKING_PATH "data/ranking.txt"
 #define RANKING_TMP_PATH "data/ranking.tmp"
 
-/* 一条成绩：关卡编号 1..4、分数、发射数、命中数、用时秒。
+/* 一条成绩：关卡编号 1..5（5 为自定义关卡）、分数、发射数、命中数、用时秒。
    命中率不落盘，绘制时用 hits / shots 现算。 */
 typedef struct {
     int level;

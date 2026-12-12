@@ -5,7 +5,7 @@
 #include "player.h"
 #include "drops.h"
 
-enum { LEVEL_COUNT = 4 };
+enum { LEVEL_COUNT = 5 };
 
 typedef enum {
     LEVEL_RUNNING,

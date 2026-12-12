@@ -56,7 +56,7 @@ static int ParseLine(const char *line, ScoreEntry *entry)
     if (sscanf(line, "%d %d %d %d %f", &level, &score, &shots, &hits, &seconds) != 5) {
         return 0;
     }
-    if (level < 1 || level > 4) return 0;
+    if (level < 1 || level > 5) return 0;
     if (score < 0 || shots < 0 || hits < 0 || hits > shots) return 0;
     if (!isfinite(seconds) || seconds < 0.0f) return 0;
     entry->level = level;
@@ -74,7 +74,7 @@ int RankingLoad(Ranking *ranking, const char *path,
     FILE *file = fopen(path, "r");
     if (file == NULL) {
         if (error && errorSize) {
-            snprintf(error, errorSize, "No saved scores yet: %s", path);
+            snprintf(error, errorSize, "暂无排行榜存档 %s", path);
         }
         return 1;                            /* 首次运行没有文件就是空榜 */
     }
@@ -108,13 +108,13 @@ int RankingLoad(Ranking *ranking, const char *path,
 
     if (readFailed) {
         if (error && errorSize) {
-            snprintf(error, errorSize, "Read failed: %s", path);
+            snprintf(error, errorSize, "排行榜读取失败 %s", path);
         }
         return 0;                            /* 读失败不等于是空榜 */
     }
     if (error && errorSize) {
         if (skipped) {
-            snprintf(error, errorSize, "%d bad line(s) skipped, first at line %d.",
+            snprintf(error, errorSize, "已跳过 %d 行无效成绩，首处位于第 %d 行。",
                      skipped, firstBadLine);
         } else {
             error[0] = '\0';
@@ -128,7 +128,7 @@ int RankingSave(const Ranking *ranking, const char *tmpPath, const char *path,
 {
     FILE *file = fopen(tmpPath, "w");
     if (file == NULL) {
-        if (error && errorSize) snprintf(error, errorSize, "Cannot write %s", tmpPath);
+        if (error && errorSize) snprintf(error, errorSize, "无法写入排行榜文件 %s", tmpPath);
         return 0;
     }
 
@@ -145,7 +145,7 @@ int RankingSave(const Ranking *ranking, const char *tmpPath, const char *path,
     if (fclose(file) != 0) ok = 0;
     if (!ok) {
         remove(tmpPath);
-        if (error && errorSize) snprintf(error, errorSize, "Write failed: %s", tmpPath);
+        if (error && errorSize) snprintf(error, errorSize, "排行榜写入失败 %s", tmpPath);
         return 0;
     }
 
@@ -153,13 +153,13 @@ int RankingSave(const Ranking *ranking, const char *tmpPath, const char *path,
     /* 同目录替换，失败时正式文件保持原样。 */
     if (!MoveFileExA(tmpPath, path, MOVEFILE_REPLACE_EXISTING)) {
         remove(tmpPath);
-        if (error && errorSize) snprintf(error, errorSize, "Replace failed: %s", path);
+        if (error && errorSize) snprintf(error, errorSize, "排行榜文件替换失败 %s", path);
         return 0;
     }
 #else
     if (rename(tmpPath, path) != 0) {
         remove(tmpPath);
-        if (error && errorSize) snprintf(error, errorSize, "Replace failed: %s", path);
+        if (error && errorSize) snprintf(error, errorSize, "排行榜文件替换失败 %s", path);
         return 0;
     }
 #endif

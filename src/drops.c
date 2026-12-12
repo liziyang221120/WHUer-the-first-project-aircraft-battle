@@ -1,5 +1,6 @@
 #include "drops.h"
 #include "raylib.h"
+#include "ui_text.h"
 
 void DropPoolInit(DropPool *pool)
 {
@@ -51,10 +52,10 @@ void DropPoolEndFrame(DropPool *pool, int screenHeight)
 const char *DropName(DropKind kind)
 {
     switch (kind) {
-        case DROP_FIRE: return "FIRE UP";
-        case DROP_SHIELD: return "SHIELD";
-        case DROP_BOMB: return "BOMB";
-        case DROP_LIFE: return "EXTRA LIFE";
+        case DROP_FIRE: return "火力升级";
+        case DROP_SHIELD: return "护盾";
+        case DROP_BOMB: return "清屏炸弹";
+        case DROP_LIFE: return "增加生命";
         default: return "";
     }
 }
@@ -62,12 +63,14 @@ const char *DropName(DropKind kind)
 void DropDrawAll(const DropPool *pool)
 {
     const Color colors[] = {GRAY, DARKGREEN, SKYBLUE, ORANGE, PINK};
-    const char *labels[] = {"", "F", "S", "B", "L"};
+    const char *labels[] = {"", "火", "盾", "炸", "命"};
     for (int i = 0; i < DROP_CAP; i++) {
         const Drop *drop = &pool->items[i];
         if (!drop->active || drop->pending) continue;
         DrawCircleV((Vector2){drop->x, drop->y}, drop->radius + 2, DARKGRAY);
         DrawCircleV((Vector2){drop->x, drop->y}, drop->radius, colors[drop->kind]);
-        DrawText(labels[drop->kind], (int)drop->x - 5, (int)drop->y - 7, 16, BLACK);
+        UiDrawText(labels[drop->kind],
+                   (int)drop->x - UiMeasureText(labels[drop->kind], 14) / 2,
+                   (int)drop->y - 7, 14, BLACK);
     }
 }

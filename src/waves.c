@@ -31,7 +31,7 @@ int WaveLoad(WaveSet *out, const char *path, char *error, size_t errorSize)
     *out = (WaveSet){0};                 /* 失败时调用方会丢弃，这里先清零便于诊断 */
     FILE *file = fopen(path, "r");
     if (file == NULL) {
-        snprintf(error, errorSize, "Cannot open %s.", path);
+        snprintf(error, errorSize, "无法打开关卡文件 %s。", path);
         return 0;
     }
     WaveSet loaded = {0};
@@ -41,7 +41,7 @@ int WaveLoad(WaveSet *out, const char *path, char *error, size_t errorSize)
     while (fgets(line, sizeof line, file)) {
         lineNumber++;
         if (!strchr(line, '\n') && !feof(file)) {
-            snprintf(error, errorSize, "Line %d: line exceeds 510 bytes.", lineNumber);
+            snprintf(error, errorSize, "第 %d 行过长，上限为 510 字节。", lineNumber);
             valid = 0;
             break;
         }
@@ -58,7 +58,7 @@ int WaveLoad(WaveSet *out, const char *path, char *error, size_t errorSize)
         }
         if (fields == 0) continue;
         if (fields != 7) {
-            snprintf(error, errorSize, "Line %d: use time TYPE x y speed count spacing.", lineNumber);
+            snprintf(error, errorSize, "第 %d 行须有七列，依次为时间、类型、X、Y、速度、数量、间距。", lineNumber);
             valid = 0;
             break;
         }
@@ -70,7 +70,7 @@ int WaveLoad(WaveSet *out, const char *path, char *error, size_t errorSize)
             !ParseNumber(words[4], &wave.speed) ||
             !ParseCount(words[5], &wave.count) ||
             !ParseNumber(words[6], &wave.spacing)) {
-            snprintf(error, errorSize, "Line %d: invalid number, count (1..32), or TYPE.", lineNumber);
+            snprintf(error, errorSize, "第 %d 行的数字或敌机类型无效，数量须为 1-32。", lineNumber);
             valid = 0;
             break;
         }
@@ -79,28 +79,28 @@ int WaveLoad(WaveSet *out, const char *path, char *error, size_t errorSize)
             wave.y < -100 || wave.y > GAME_HEIGHT - 20 ||
             wave.speed < 1 || wave.speed > 400 || wave.spacing < 0 ||
             !isfinite(lastX) || lastX > GAME_WIDTH - 20) {
-            snprintf(error, errorSize, "Line %d: check time, x=20..460, y=-100..620, speed=1..400, spacing.", lineNumber);
+            snprintf(error, errorSize, "第 %d 行参数越界，请检查时间、队形、X(20-460)、Y(-100-620)、速度(1-400)。", lineNumber);
             valid = 0;
             break;
         }
         if (loaded.count && wave.time < loaded.items[loaded.count - 1].time) {
-            snprintf(error, errorSize, "Line %d: times must be in ascending order.", lineNumber);
+            snprintf(error, errorSize, "第 %d 行时间顺序有误，须按出场时间从早到晚排列。", lineNumber);
             valid = 0;
             break;
         }
         if (loaded.hasBoss) {
-            snprintf(error, errorSize, "Line %d: BOSS must be the last wave.", lineNumber);
+            snprintf(error, errorSize, "第 %d 行有误，首领须放在最后一波。", lineNumber);
             valid = 0;
             break;
         }
         if (wave.type == ENEMY_BOSS &&
             (wave.count != 1 || wave.spacing != 0 || wave.y > BOSS_HOLD_Y)) {
-            snprintf(error, errorSize, "Line %d: BOSS needs count=1, spacing=0, y<=155.", lineNumber);
+            snprintf(error, errorSize, "第 %d 行首领参数有误，数量须为 1，间距为 0，Y 不大于 155。", lineNumber);
             valid = 0;
             break;
         }
         if (loaded.count == WAVE_CAP) {
-            snprintf(error, errorSize, "Maximum is %d wave records.", WAVE_CAP);
+            snprintf(error, errorSize, "波次数量超出上限，最多为 %d 波。", WAVE_CAP);
             valid = 0;
             break;
         }
@@ -109,13 +109,13 @@ int WaveLoad(WaveSet *out, const char *path, char *error, size_t errorSize)
         loaded.items[loaded.count++] = wave;
     }
     if (valid && ferror(file)) {
-        snprintf(error, errorSize, "Could not finish reading %s.", path);
+        snprintf(error, errorSize, "关卡文件读取失败 %s。", path);
         valid = 0;
     }
     fclose(file);
     if (!valid) return 0;
     if (loaded.count == 0) {
-        snprintf(error, errorSize, "The level file contains no waves.");
+        snprintf(error, errorSize, "关卡文件中没有波次，请先添加敌机。");
         return 0;
     }
     *out = loaded;
