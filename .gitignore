@@ -1,6 +1,6 @@
-/raylib/
 *.exe
 *.o
 /data/ranking.txt
 /data/ranking.tmp
 /data/perf.csv
+!/dist/game.exe
