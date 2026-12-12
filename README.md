@@ -34,6 +34,12 @@ PlaneGame/
 
 只有看到 `Build OK: game.exe` 才运行 `game.exe`；编译失败先修第一条报错，别跑上一次留下的旧 exe。
 
+### 窗口大小
+
+逻辑分辨率固定 480×640（碰撞、波次、界面全部按这个坐标写），窗口在启动时自动按显示器高度放大到约 8~9 成，并居中摆放；窗口可以拖动缩放，比例不对时上下或左右留黑边，不会拉伸变形。
+
+换显示器或觉得太大/太小，改 `src/main.c` 里 `windowScale` 的上下限即可（当前 1.0~2.5 倍）。
+
 新增 `.c` 后必须把它加到 `build.cmd` 的 `set "sources=..."` 那一行；`.h` 靠 `#include` 引入，不用写进命令。
 
 当前源码清单（10 个 .c）：`main.c level.c waves.c enemy.c bullet.c player.c drops.c collision.c ranking.c perf.c`。

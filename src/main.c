@@ -266,6 +266,31 @@ int main(void)
     SetExitKey(KEY_NULL);
     SetTargetFPS(60);
 
+    /* 逻辑画面固定 480x640，窗口按显示器可用高度放大显示。
+       所有绘制先画进 renderTarget，最后等比缩放贴到窗口，逻辑坐标完全不变。
+       窗口尺寸按物理像素给（raylib 拿到的就是物理值），留出标题栏和任务栏的余量。 */
+    int monitor = GetCurrentMonitor();
+    float fitW = ((float)GetMonitorWidth(monitor) - 120.0f) / (float)GAME_WIDTH;
+    float fitH = ((float)GetMonitorHeight(monitor) - 180.0f) / (float)GAME_HEIGHT;
+    float windowScale = fminf(fitW, fitH);
+    if (windowScale > 2.5f) windowScale = 2.5f;
+    if (windowScale < 1.0f) windowScale = 1.0f;
+    int winWidth = (int)(GAME_WIDTH * windowScale);
+    int winHeight = (int)(GAME_HEIGHT * windowScale);
+    SetWindowSize(winWidth, winHeight);
+    SetWindowMinSize(GAME_WIDTH / 2, GAME_HEIGHT / 2);
+    SetWindowState(FLAG_WINDOW_RESIZABLE);
+
+    /* 屏幕正中偏上摆放，避免放大后跑到屏幕外。 */
+    int posX = (GetMonitorWidth(monitor) - winWidth) / 2;
+    int posY = (GetMonitorHeight(monitor) - winHeight) / 2 - 40;
+    if (posX < 0) posX = 0;
+    if (posY < 0) posY = 0;
+    SetWindowPosition(posX, posY);
+
+    RenderTexture2D target = LoadRenderTexture(GAME_WIDTH, GAME_HEIGHT);
+    SetTextureFilter(target.texture, TEXTURE_FILTER_BILINEAR);
+
     while (!WindowShouldClose()) {
         float dt = GetFrameTime();
         if (!isfinite(dt) || dt < 0.0f) dt = 0.0f;
@@ -352,7 +377,7 @@ int main(void)
                 break;
         }
 
-        BeginDrawing();
+        BeginTextureMode(target);
         ClearBackground(RAYWHITE);
         switch (app.screen) {
             case SCREEN_MENU:    DrawMenu(&app);     break;
@@ -363,9 +388,22 @@ int main(void)
             case SCREEN_RANKING: DrawRanking(&app);  break;
             case SCREEN_PERF:    DrawPerf(&app);     break;
         }
+        EndTextureMode();
+
+        /* 等比缩放居中，窗口比例不对时四周留黑边，不拉伸变形。 */
+        BeginDrawing();
+        ClearBackground(BLACK);
+        float scale = fminf((float)GetScreenWidth() / (float)GAME_WIDTH,
+                            (float)GetScreenHeight() / (float)GAME_HEIGHT);
+        Rectangle source = {0.0f, 0.0f, (float)GAME_WIDTH, -(float)GAME_HEIGHT};
+        Rectangle dest = {(GetScreenWidth() - GAME_WIDTH * scale) * 0.5f,
+                          (GetScreenHeight() - GAME_HEIGHT * scale) * 0.5f,
+                          GAME_WIDTH * scale, GAME_HEIGHT * scale};
+        DrawTexturePro(target.texture, source, dest, (Vector2){0.0f, 0.0f}, 0.0f, WHITE);
         EndDrawing();
     }
 
+    UnloadRenderTexture(target);
     CloseWindow();
     return 0;
 }
