@@ -1,2 +1,8 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# 二进制文件按原样保存，避免换行转换损坏
+*.a binary
+*.exe binary
+*.png binary
+*.ttf binary
