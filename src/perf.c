@@ -160,7 +160,7 @@ void PerfFinish(PerfStats *stats)
 
     int slow = 0;
     for (int i = 0; i < stats->count; i++) {
-        if (sorted[i] > 0.016667f) slow++;
+        if (sorted[i] > 0.01667f) slow++;
     }
     stats->slowRatio = 100.0f * (float)slow / (float)stats->count;
     free(sorted);
