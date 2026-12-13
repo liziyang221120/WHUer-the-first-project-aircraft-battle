@@ -1,3 +1,4 @@
+# 编译产物与本地运行数据不入库
 game.exe
 *.o
 data/ranking.txt
