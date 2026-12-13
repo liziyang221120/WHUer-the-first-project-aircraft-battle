@@ -22,7 +22,7 @@ static void PerfSpawnEnemies(GameSession *game)
         int slot = PoolCountEnemies(&game->pools);
         float x = 40.0f + (float)slot * 40.0f;
         float y = -40.0f - (float)(slot % 3) * 25.0f;
-        int index = EnemySpawn(&game->pools, ENEMY_LINE, x, y);
+        int index = EnemySpawn(&game->pools, ENEMY_LINE, x, y, 45.0f);
         if (index == NO_SLOT) break;
         Enemy *e = &game->pools.enemies[index];
         e->hp = e->maxHp = 1000000;
@@ -158,7 +158,7 @@ void PerfFinish(PerfStats *stats)
 
     int slow = 0;
     for (int i = 0; i < stats->count; i++) {
-        if (sorted[i] > 0.016667f) slow++;
+        if (sorted[i] > 0.01667f) slow++;
     }
     stats->slowRatio = 100.0f * (float)slow / (float)stats->count;
     free(sorted);

@@ -66,12 +66,18 @@ int WaveLoad(WaveSet *out, const char *path, int bossLevel,
             word = strtok(NULL, " \t\r\n");
         }
         if (fields == 0) continue;
-        if (fields != 6) {
+        if (fields != 6 && fields != 7) {
             snprintf(error, errorSize,
-                     "第 %d 行须有六列：秒数 类型 起始X 起始Y 数量 横向间距。", lineNumber);
+                     "第 %d 行须为六列（秒数 类型 X Y 数量 间距）或七列（秒数 类型 X Y 速度 数量 间距）。",
+                     lineNumber);
             valid = 0;
             break;
         }
+
+        /* 第 7 列可选：写了就用它覆盖该波速度，没写（六列）由敌机类型取默认。 */
+        int speedColumn = fields == 7 ? 4 : -1;
+        int countColumn = fields == 7 ? 5 : 4;
+        int spacingColumn = fields == 7 ? 6 : 5;
 
         WaveEvent wave;
         memset(&wave, 0, sizeof wave);
@@ -79,8 +85,9 @@ int WaveLoad(WaveSet *out, const char *path, int bossLevel,
             !ParseNumber(words[0], &wave.time) ||
             !ParseNumber(words[2], &wave.x) ||
             !ParseNumber(words[3], &wave.y) ||
-            !ParseCount(words[4], &wave.count) ||
-            !ParseNumber(words[5], &wave.spacing)) {
+            !ParseCount(words[countColumn], &wave.count) ||
+            !ParseNumber(words[spacingColumn], &wave.spacing) ||
+            (speedColumn >= 0 && !ParseNumber(words[speedColumn], &wave.speed))) {
             snprintf(error, errorSize,
                      "第 %d 行的数字或敌机类型无效，数量须为 1-32。", lineNumber);
             valid = 0;
@@ -97,6 +104,17 @@ int WaveLoad(WaveSet *out, const char *path, int bossLevel,
             snprintf(error, errorSize,
                      "第 %d 行参数越界：X 必须在 0-%d，起始Y 在 -80-%d，间距非负。",
                      lineNumber, SCREEN_W, SCREEN_H);
+            valid = 0;
+            break;
+        }
+        if (wave.kind == ENEMY_BOSS) {
+            /* 首领的进场与横移由类型逻辑控制，忽略第 7 列速度。 */
+            wave.speed = 0.0f;
+        } else if (wave.speed != 0.0f &&
+                   (wave.speed < 10.0f || wave.speed > 400.0f ||
+                    !isfinite(wave.speed))) {
+            snprintf(error, errorSize,
+                     "第 %d 行速度越界：第 7 列须在 10-400 之间，或整列省略。", lineNumber);
             valid = 0;
             break;
         }
@@ -162,7 +180,7 @@ void WaveSpawnDue(WaveSet *waves, float seconds, Pools *pools)
         WaveEvent *wave = &waves->events[waves->next];
         while (wave->emitted < wave->count) {
             float x = wave->x + wave->emitted * wave->spacing;
-            if (EnemySpawn(pools, wave->kind, x, wave->y) == NO_SLOT) return;
+            if (EnemySpawn(pools, wave->kind, x, wave->y, wave->speed) == NO_SLOT) return;
             wave->emitted++;
         }
         waves->spawnedCount++;

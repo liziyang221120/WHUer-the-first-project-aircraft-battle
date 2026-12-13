@@ -73,6 +73,8 @@ typedef struct {
     float time, x, y, spacing;
     EnemyKind kind;
     int count;
+    /* 可选第 7 列：0 表示按敌机类型取默认速度（谁写/读：B） */
+    float speed;
     /* 集成新增：已发射数量，满池时下一帧续发（谁写/读：B） */
     int emitted;
 } WaveEvent;

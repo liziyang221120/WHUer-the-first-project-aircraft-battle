@@ -115,7 +115,8 @@ static int ValidateWaves(const WaveSet *waves, char *error, size_t errorSize)
             wave->time < 0 || wave->x < 0 || wave->x > SCREEN_W ||
             wave->y < -80 || wave->y > SCREEN_H ||
             wave->count < 1 || wave->count > 32 ||
-            wave->spacing < 0 || !isfinite(lastX) || lastX > SCREEN_W) {
+            wave->spacing < 0 || !isfinite(lastX) || lastX > SCREEN_W ||
+            (wave->speed != 0 && (wave->speed < 10 || wave->speed > 400))) {
             snprintf(error, errorSize, "第 %d 波参数超出范围，请检查时间、位置和队形。", i + 1);
             return 0;
         }
@@ -152,12 +153,19 @@ static void ExportWaves(LevelEditor *editor)
         SetStatus(editor, error, 1);
         return;
     }
-    int ok = fprintf(file, "# time TYPE x y count spacing\n") >= 0;
+    int ok = fprintf(file, "# time TYPE x y [speed] count spacing\n") >= 0;
     for (int i = 0; ok && i < editor->waves.count; i++) {
         const WaveEvent *wave = &editor->waves.events[i];
-        ok = fprintf(file, "%.2f %s %.2f %.2f %d %.2f\n",
-                     wave->time, typeTokens[wave->kind], wave->x, wave->y,
-                     wave->count, wave->spacing) >= 0;
+        /* 原关卡带速度就保留第 7 列，否则写六列用类型默认速度。 */
+        if (wave->speed > 0.0f) {
+            ok = fprintf(file, "%.2f %s %.2f %.2f %.1f %d %.2f\n",
+                         wave->time, typeTokens[wave->kind], wave->x, wave->y,
+                         wave->speed, wave->count, wave->spacing) >= 0;
+        } else {
+            ok = fprintf(file, "%.2f %s %.2f %.2f %d %.2f\n",
+                         wave->time, typeTokens[wave->kind], wave->x, wave->y,
+                         wave->count, wave->spacing) >= 0;
+        }
     }
     if (fclose(file) != 0) ok = 0;
     if (!ok) {

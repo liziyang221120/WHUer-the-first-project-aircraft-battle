@@ -17,6 +17,8 @@ static const float kindRadius[5] = {12, 14, 15, 17, 38};
 static const DropKind kindDrops[5] = {
     DROP_FIRE, DROP_SHIELD, DROP_LIFE, DROP_BOMB, DROP_NONE
 };
+/* 六列波次用的默认速度；七列波次的第 7 列可逐波覆盖。 */
+static const float kindSpeed[5] = {60.0f, 60.0f, 60.0f, 60.0f, 100.0f};
 
 static float ClampFloat(float value, float minimum, float maximum)
 {
@@ -36,7 +38,7 @@ int EnemyKindFromName(const char *name, EnemyKind *kind)
     return 0;
 }
 
-int EnemySpawn(Pools *pools, EnemyKind kind, float x, float y)
+int EnemySpawn(Pools *pools, EnemyKind kind, float x, float y, float speed)
 {
     int slot = PoolTakeEnemy(pools);
     if (slot == NO_SLOT || kind < ENEMY_LINE || kind > ENEMY_BOSS) return NO_SLOT;
@@ -46,7 +48,7 @@ int EnemySpawn(Pools *pools, EnemyKind kind, float x, float y)
     e->x = e->previousX = e->baseX = x;
     e->y = e->previousY = y;
     e->radius = kindRadius[kind];
-    e->speed = (kind == ENEMY_BOSS) ? 100.0f : 60.0f;
+    e->speed = speed > 0.0f ? ClampFloat(speed, 10.0f, 400.0f) : kindSpeed[kind];
     e->fireTimer = 0.8f;
     e->hp = e->maxHp = kindHp[kind];
     e->points = kindPoints[kind];
