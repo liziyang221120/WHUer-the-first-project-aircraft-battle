@@ -26,24 +26,21 @@ typedef struct {
     float slowRatio;
 } PerfStats;
 
-/* 重置为一局压力场景：无波次，顶部维持 11 架高血量普通敌机，
-   玩家可移动，弹由场景自己补齐。 */
+/* 压力场景：无波次，顶部维持高血量普通敌机，玩家可移动，弹由场景补齐。 */
 void PerfReset(PerfStats *stats, GameSession *game);
 
-/* 一帧压力场景更新。内部保留真实碰撞调用与帧末回收，
-   不允许进入胜负结算；生命归零时原地重置玩家。 */
+/* 一帧：保留真实碰撞与帧末回收，不进入胜负结算；生命归零原地复位。 */
 void PerfUpdate(GameSession *game, float dt);
 
-/* 屏幕上可见（与屏幕矩形相交）的有效弹数。 */
-int PerfVisibleBullets(const BulletPool *pool);
+/* 屏幕内可见的有效弹数。 */
+int PerfVisibleBullets(const Pools *pools);
 
-/* 记录一帧。预热 5 秒不计，随后采样 60 秒。
-   返回 1 表示本次调用刚好结束采样并算完结果。 */
+/* 预热 5 秒不计，采样 60 秒；返回 1 表示本次刚好结束并算完结果。 */
 int PerfRecordFrame(PerfStats *stats, float frameTime, int visibleBullets);
 
 void PerfFinish(PerfStats *stats);
 
-/* 原始帧数据与汇总写入 CSV，失败返回 0。 */
+/* 原始数据与汇总写入 CSV，失败返回 0。 */
 int PerfSaveCsv(const PerfStats *stats, const char *path);
 
 void PerfDrawHud(const GameSession *game, const PerfStats *stats);

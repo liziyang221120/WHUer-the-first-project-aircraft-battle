@@ -2,31 +2,13 @@
 #define WAVES_H
 
 #include <stddef.h>
-#include "enemy.h"
+#include "game_types.h"
 
-enum { WAVE_CAP = 128 };
-
-typedef struct {
-    float time;
-    EnemyType type;
-    float x, y, speed;
-    int count;
-    float spacing;
-    int emitted;
-    int spawned;
-} EnemyWave;
-
-typedef struct {
-    EnemyWave items[WAVE_CAP];
-    int count;
-    int spawnedCount;
-    int totalEnemies;
-    int emittedEnemies;
-    int hasBoss;
-} WaveSet;
-
-/* Exactly seven columns: time TYPE x y speed count spacing. */
-int WaveLoad(WaveSet *out, const char *path, char *error, size_t errorSize);
-void WaveSpawnDue(WaveSet *waves, float seconds, EnemySystem *enemies);
+/* B 写在 waves.h —— 与《三人对接手册》签名一致。
+   WaveLoad 成功返回 1；失败返回 0 并写错误缓冲区。
+   bossLevel: 普通关传 0，Boss 关传 1。 */
+int WaveLoad(WaveSet *out, const char *path, int bossLevel,
+             char *error, size_t errorSize);
+void WaveSpawnDue(WaveSet *waves, float seconds, Pools *pools);
 
 #endif

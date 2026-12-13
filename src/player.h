@@ -1,30 +1,13 @@
 #ifndef PLAYER_H
 #define PLAYER_H
 
-#include "bullet.h"
+#include "game_types.h"
 
-typedef struct {
-    float x, y;
-    float previousX, previousY;
-    float radius;
-    float fireTimer;
-    float invincibleTime;
-    int lives;
-    int fireLevel;
-    int shield;
-} Player;
-
-/* main.c reads the keyboard and passes this small input record. */
-typedef struct {
-    float dx, dy;
-    int shoot;
-} PlayerInput;
-
-void PlayerReset(Player *player);
-void PlayerUpdate(Player *player, BulletPool *bullets, CombatStats *stats,
-                  PlayerInput input, float dt, int screenWidth, int screenHeight);
-int PlayerTryHit(Player *player);
-void PlayerApplyDrop(Player *player, BulletPool *bullets, DropKind kind);
-void PlayerDraw(const Player *player);
+/* A 写在 player.h —— 与《三人对接手册》签名一致 */
+void PlayerReset(Player *p);
+void PlayerUpdate(Player *p, Pools *pools, Stats *stats, float dt);
+void PlayerDraw(const Player *p);
+int PlayerTryHit(Player *p);
+void PlayerApplyDrop(Player *p, Pools *pools, DropKind kind);
 
 #endif

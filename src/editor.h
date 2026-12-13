@@ -1,6 +1,7 @@
 #ifndef EDITOR_H
 #define EDITOR_H
 
+#include "raylib.h"
 #include "waves.h"
 
 typedef struct {

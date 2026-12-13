@@ -1,6 +1,6 @@
-*.exe
+game.exe
 *.o
-/data/ranking.txt
-/data/ranking.tmp
-/data/perf.csv
-!/dist/game.exe
+data/ranking.txt
+data/ranking.tmp
+data/perf.csv
+assets/levels/custom.txt

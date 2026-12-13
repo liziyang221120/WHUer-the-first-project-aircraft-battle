@@ -1,45 +1,49 @@
 #include "perf.h"
-#include "ui_text.h"
+#include "pool.h"
+#include "player.h"
+#include "bullet.h"
+#include "enemy.h"
 #include "collision.h"
+#include "ui_text.h"
 #include "raylib.h"
 
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 static int spawnCursor;
 
-/* 顶部维持 11 架普通敌机，血量给足，保证压力场景里碰撞真实发生但不会打完。 */
+/* 顶部维持 11 架高血量普通敌机，碰撞照常发生但不会打完。 */
 static void PerfSpawnEnemies(GameSession *game)
 {
     const int want = PERF_GRID_ROWS;
-    while (game->enemies.enemyCount < want) {
-        int slot = game->enemies.enemyCount;
+    while (PoolCountEnemies(&game->pools) < want) {
+        int slot = PoolCountEnemies(&game->pools);
         float x = 40.0f + (float)slot * 40.0f;
         float y = -40.0f - (float)(slot % 3) * 25.0f;
-        int index = EnemySpawn(&game->enemies, ENEMY_LINE, x, y, 45.0f);
-        if (index == -1) break;
-        Enemy *enemy = &game->enemies.enemies[index];
-        enemy->hp = 1000000;
-        enemy->maxHp = 1000000;
-        enemy->points = 0;
-        enemy->drop = DROP_NONE;
+        int index = EnemySpawn(&game->pools, ENEMY_LINE, x, y);
+        if (index == NO_SLOT) break;
+        Enemy *e = &game->pools.enemies[index];
+        e->hp = e->maxHp = 1000000;
+        e->points = 0;
+        e->drop = DROP_NONE;
     }
 }
 
-static int CountActiveBullets(const BulletPool *pool)
+static int CountActiveBullets(const Pools *pools)
 {
     int count = 0;
     for (int i = 0; i < BULLET_CAP; i++) {
-        if (pool->items[i].active) count++;
+        if (pools->bullets[i].active) count++;
     }
     return count;
 }
 
-/* 按 20 列 x 11 行网格错开出生位置，玩家弹向上、敌弹向下，速度都非零。 */
+/* 20 列 x 11 行网格错开位置，玩家弹向上、敌弹向下，速度都非零。 */
 static void PerfTopUpBullets(GameSession *game)
 {
-    int active = CountActiveBullets(&game->bullets);
+    int active = CountActiveBullets(&game->pools);
     int guard = 0;
     while (active < PERF_TARGET_BULLETS && guard++ < BULLET_CAP) {
         int cell = spawnCursor % (PERF_GRID_COLS * PERF_GRID_ROWS);
@@ -48,30 +52,33 @@ static void PerfTopUpBullets(GameSession *game)
         int row = cell / PERF_GRID_COLS;
         float x = 24.0f + (float)col * 22.0f;
         float y = 150.0f + (float)row * 42.0f;
-        BulletSide side = (cell % 2 == 0) ? SIDE_PLAYER : SIDE_ENEMY;
+        Side side = (cell % 2 == 0) ? SIDE_PLAYER : SIDE_ENEMY;
         float vy = (side == SIDE_PLAYER) ? -150.0f : 90.0f;
-        if (BulletSpawn(&game->bullets, side, x, y, 0.0f, vy, 4.0f) == -1) break;
+        int slot = PoolTakeBullet(&game->pools);
+        if (slot == NO_SLOT) break;
+        Bullet *b = &game->pools.bullets[slot];
+        b->x = b->previousX = x;
+        b->y = b->previousY = y;
+        b->vx = 0.0f;
+        b->vy = vy;
+        b->radius = 4.0f;
+        b->side = side;
         active++;
     }
 }
 
 void PerfReset(PerfStats *stats, GameSession *game)
 {
-    *stats = (PerfStats){0};
+    memset(stats, 0, sizeof *stats);
     stats->visibleMin = -1;
     spawnCursor = 0;
 
-    *game = (GameSession){0};
+    memset(game, 0, sizeof *game);
     game->levelIndex = 0;
     game->state = LEVEL_RUNNING;
-    EnemySystemInit(&game->enemies);
-    BulletPoolInit(&game->bullets);
+    PoolInit(&game->pools);
     DropPoolInit(&game->drops);
     PlayerReset(&game->player);
-    game->player.x = 240.0f;
-    game->player.y = 560.0f;
-    game->player.previousX = 240.0f;
-    game->player.previousY = 560.0f;
 
     PerfSpawnEnemies(game);
     PerfTopUpBullets(game);
@@ -79,33 +86,26 @@ void PerfReset(PerfStats *stats, GameSession *game)
 
 void PerfUpdate(GameSession *game, float dt)
 {
-    if (!isfinite(dt) || dt <= 0) return;
+    if (!isfinite(dt) || dt <= 0.0f) return;
 
     game->stats.seconds += dt;
-    PlayerInput input = {0};
-    PlayerUpdate(&game->player, &game->bullets, &game->stats, input, dt,
-                 GAME_WIDTH, GAME_HEIGHT);
-    EnemySystemUpdate(&game->enemies, &game->bullets, game->player.x, game->player.y,
-                      dt, GAME_WIDTH, GAME_HEIGHT);
-    BulletUpdateAll(&game->bullets, dt);
+    PlayerUpdate(&game->player, &game->pools, &game->stats, dt);
+    EnemyUpdateAll(&game->pools, &game->player, dt);
+    BulletUpdateAll(&game->pools, dt);
     DropUpdateAll(&game->drops, dt);
 
-    CollisionResolve(&game->enemies, &game->bullets, &game->drops,
-                     &game->player, &game->stats);
+    CollisionResolve(&game->pools, &game->drops, &game->player, &game->stats);
 
-    EnemySystemEndFrame(&game->enemies, GAME_HEIGHT);
-    BulletPoolEndFrame(&game->bullets, GAME_WIDTH, GAME_HEIGHT);
-    DropPoolEndFrame(&game->drops, GAME_HEIGHT);
+    PoolEndFrame(&game->pools);
+    DropPoolEndFrame(&game->drops);
 
-    /* 压力场景不判负：生命归零就原地恢复，继续跑满采样时长。 */
+    /* 压力场景不判负：生命归零原地复位，保证跑满采样。 */
     if (game->player.lives <= 0) {
         game->player.lives = 3;
         game->player.fireLevel = 1;
         game->player.shield = 0;
-        game->player.x = 240.0f;
-        game->player.y = 560.0f;
-        game->player.previousX = 240.0f;
-        game->player.previousY = 560.0f;
+        game->player.x = game->player.previousX = 240.0f;
+        game->player.y = game->player.previousY = 560.0f;
         game->player.invincibleTime = 1.0f;
     }
 
@@ -114,16 +114,14 @@ void PerfUpdate(GameSession *game, float dt)
     game->state = LEVEL_RUNNING;
 }
 
-int PerfVisibleBullets(const BulletPool *pool)
+int PerfVisibleBullets(const Pools *pools)
 {
     int count = 0;
     for (int i = 0; i < BULLET_CAP; i++) {
-        const Bullet *bullet = &pool->items[i];
-        if (!bullet->active || bullet->pending) continue;
-        if (bullet->x + bullet->radius < 0 ||
-            bullet->x - bullet->radius > GAME_WIDTH) continue;
-        if (bullet->y + bullet->radius < 0 ||
-            bullet->y - bullet->radius > GAME_HEIGHT) continue;
+        const Bullet *b = &pools->bullets[i];
+        if (!b->active || b->pending) continue;
+        if (b->x + b->radius < 0 || b->x - b->radius > SCREEN_W) continue;
+        if (b->y + b->radius < 0 || b->y - b->radius > SCREEN_H) continue;
         count++;
     }
     return count;
@@ -160,7 +158,7 @@ void PerfFinish(PerfStats *stats)
 
     int slow = 0;
     for (int i = 0; i < stats->count; i++) {
-        if (sorted[i] > 0.01667f) slow++;
+        if (sorted[i] > 0.016667f) slow++;
     }
     stats->slowRatio = 100.0f * (float)slow / (float)stats->count;
     free(sorted);
@@ -212,22 +210,21 @@ int PerfSaveCsv(const PerfStats *stats, const char *path)
 
 void PerfDrawHud(const GameSession *game, const PerfStats *stats)
 {
-    int visible = PerfVisibleBullets(&game->bullets);
+    int visible = PerfVisibleBullets(&game->pools);
     DrawRectangle(8, 128, 464, 136, (Color){255, 255, 255, 235});
     DrawRectangleLines(8, 128, 464, 136, GRAY);
     UiDrawText("性能测试  （F10 返回主菜单）", 16, 134, 18, DARKBLUE);
     UiDrawText(TextFormat("可见子弹 %d / 目标 %d   活跃 %d",
-                        visible, PERF_TARGET_BULLETS, game->bullets.count),
-             16, 158, 16, DARKGRAY);
+                        visible, PERF_TARGET_BULLETS, CountActiveBullets(&game->pools)),
+               16, 158, 16, DARKGRAY);
 
     if (stats->elapsed <= (float)PERF_WARMUP_SECONDS) {
         UiDrawText(TextFormat("预热中 %.1f / %d 秒", stats->elapsed, PERF_WARMUP_SECONDS),
-                 16, 180, 16, MAROON);
+                   16, 180, 16, MAROON);
     } else if (!stats->finished) {
         UiDrawText(TextFormat("采样中 %.1f / %d 秒",
                             stats->elapsed - (float)PERF_WARMUP_SECONDS,
-                            PERF_SAMPLE_SECONDS),
-                 16, 180, 16, DARKGREEN);
+                            PERF_SAMPLE_SECONDS), 16, 180, 16, DARKGREEN);
     } else {
         UiDrawText("采样完成，结果文件 data/perf.csv", 16, 180, 16, DARKGREEN);
     }
@@ -235,17 +232,15 @@ void PerfDrawHud(const GameSession *game, const PerfStats *stats)
     if (stats->finished) {
         UiDrawText(TextFormat("平均帧率 %.1f   P95 %.2f毫秒   最慢 %.2f毫秒",
                             stats->avgFps, stats->p95Ms, stats->maxMs),
-                 16, 202, 14, DARKGRAY);
+                   16, 202, 14, DARKGRAY);
     } else {
         UiDrawText(TextFormat("平均帧率 %.1f   最慢 %.2f毫秒   P95 采样后显示",
-                            stats->avgFps, stats->maxMs),
-                 16, 202, 14, DARKGRAY);
+                            stats->avgFps, stats->maxMs), 16, 202, 14, DARKGRAY);
     }
     UiDrawText(TextFormat("超时帧 %.1f%%   可见子弹 最少 %d / 最多 %d",
                         stats->slowRatio,
                         stats->visibleMin < 0 ? 0 : stats->visibleMin,
-                        stats->visibleMax),
-             16, 224, 14, DARKGRAY);
+                        stats->visibleMax), 16, 224, 14, DARKGRAY);
     UiDrawText("自动压力场景，碰撞持续运行，成绩不计入排行榜",
-             16, 246, 12, GRAY);
+               16, 246, 12, GRAY);
 }

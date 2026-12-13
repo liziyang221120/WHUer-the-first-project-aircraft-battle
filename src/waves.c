@@ -1,10 +1,13 @@
 #include "waves.h"
+#include "enemy.h"
 
 #include <errno.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+/* 六列：秒数 类型 起始X 起始Y 数量 横向间距。列间空格或 Tab，# 注释、空行忽略。 */
 
 static int ParseNumber(const char *word, float *out)
 {
@@ -26,18 +29,23 @@ static int ParseCount(const char *word, int *out)
     return 1;
 }
 
-int WaveLoad(WaveSet *out, const char *path, char *error, size_t errorSize)
+int WaveLoad(WaveSet *out, const char *path, int bossLevel,
+             char *error, size_t errorSize)
 {
-    *out = (WaveSet){0};                 /* 失败时调用方会丢弃，这里先清零便于诊断 */
+    memset(out, 0, sizeof *out);
     FILE *file = fopen(path, "r");
     if (file == NULL) {
         snprintf(error, errorSize, "无法打开关卡文件 %s。", path);
         return 0;
     }
-    WaveSet loaded = {0};
+
+    WaveSet loaded;
+    memset(&loaded, 0, sizeof loaded);
     int lineNumber = 0;
     int valid = 1;
+    int bossCount = 0;
     char line[512];
+
     while (fgets(line, sizeof line, file)) {
         lineNumber++;
         if (!strchr(line, '\n') && !feof(file)) {
@@ -49,6 +57,7 @@ int WaveLoad(WaveSet *out, const char *path, char *error, size_t errorSize)
         if (lineNumber == 1 && strncmp(start, "\xEF\xBB\xBF", 3) == 0) start += 3;
         char *comment = strchr(start, '#');
         if (comment) *comment = '\0';
+
         char *words[8];
         int fields = 0;
         char *word = strtok(start, " \t\r\n");
@@ -57,86 +66,106 @@ int WaveLoad(WaveSet *out, const char *path, char *error, size_t errorSize)
             word = strtok(NULL, " \t\r\n");
         }
         if (fields == 0) continue;
-        if (fields != 7) {
-            snprintf(error, errorSize, "第 %d 行须有七列，依次为时间、类型、X、Y、速度、数量、间距。", lineNumber);
+        if (fields != 6) {
+            snprintf(error, errorSize,
+                     "第 %d 行须有六列：秒数 类型 起始X 起始Y 数量 横向间距。", lineNumber);
             valid = 0;
             break;
         }
-        EnemyWave wave = {0};
-        if (!EnemyTypeFromName(words[1], &wave.type) ||
+
+        WaveEvent wave;
+        memset(&wave, 0, sizeof wave);
+        if (!EnemyKindFromName(words[1], &wave.kind) ||
             !ParseNumber(words[0], &wave.time) ||
             !ParseNumber(words[2], &wave.x) ||
             !ParseNumber(words[3], &wave.y) ||
-            !ParseNumber(words[4], &wave.speed) ||
-            !ParseCount(words[5], &wave.count) ||
-            !ParseNumber(words[6], &wave.spacing)) {
-            snprintf(error, errorSize, "第 %d 行的数字或敌机类型无效，数量须为 1-32。", lineNumber);
+            !ParseCount(words[4], &wave.count) ||
+            !ParseNumber(words[5], &wave.spacing)) {
+            snprintf(error, errorSize,
+                     "第 %d 行的数字或敌机类型无效，数量须为 1-32。", lineNumber);
             valid = 0;
             break;
         }
+
+        float firstX = wave.x;
         float lastX = wave.x + (wave.count - 1) * wave.spacing;
-        if (wave.time < 0 || wave.x < 20 || wave.x > GAME_WIDTH - 20 ||
-            wave.y < -100 || wave.y > GAME_HEIGHT - 20 ||
-            wave.speed < 1 || wave.speed > 400 || wave.spacing < 0 ||
-            !isfinite(lastX) || lastX > GAME_WIDTH - 20) {
-            snprintf(error, errorSize, "第 %d 行参数越界，请检查时间、队形、X(20-460)、Y(-100-620)、速度(1-400)。", lineNumber);
+        if (wave.time < 0.0f || wave.spacing < 0.0f ||
+            firstX < 0.0f || firstX > SCREEN_W ||
+            lastX < 0.0f || lastX > SCREEN_W ||
+            wave.y < -80.0f || wave.y > SCREEN_H ||
+            !isfinite(lastX)) {
+            snprintf(error, errorSize,
+                     "第 %d 行参数越界：X 必须在 0-%d，起始Y 在 -80-%d，间距非负。",
+                     lineNumber, SCREEN_W, SCREEN_H);
             valid = 0;
             break;
         }
-        if (loaded.count && wave.time < loaded.items[loaded.count - 1].time) {
+        if (loaded.count && wave.time < loaded.events[loaded.count - 1].time) {
             snprintf(error, errorSize, "第 %d 行时间顺序有误，须按出场时间从早到晚排列。", lineNumber);
             valid = 0;
             break;
         }
-        if (loaded.hasBoss) {
-            snprintf(error, errorSize, "第 %d 行有误，首领须放在最后一波。", lineNumber);
-            valid = 0;
-            break;
+
+        if (wave.kind == ENEMY_BOSS) {
+            bossCount++;
+            if (wave.count != 1 || wave.spacing != 0.0f) {
+                snprintf(error, errorSize, "第 %d 行首领参数有误：数量须为 1，间距为 0。", lineNumber);
+                valid = 0;
+                break;
+            }
         }
-        if (wave.type == ENEMY_BOSS &&
-            (wave.count != 1 || wave.spacing != 0 || wave.y > BOSS_HOLD_Y)) {
-            snprintf(error, errorSize, "第 %d 行首领参数有误，数量须为 1，间距为 0，Y 不大于 155。", lineNumber);
-            valid = 0;
-            break;
-        }
+
         if (loaded.count == WAVE_CAP) {
-            snprintf(error, errorSize, "波次数量超出上限，最多为 %d 波。", WAVE_CAP);
+            snprintf(error, errorSize, "波次数量超出上限，最多 %d 波。", WAVE_CAP);
             valid = 0;
             break;
         }
-        loaded.hasBoss = wave.type == ENEMY_BOSS;
         loaded.totalEnemies += wave.count;
-        loaded.items[loaded.count++] = wave;
+        loaded.events[loaded.count++] = wave;
     }
+
     if (valid && ferror(file)) {
         snprintf(error, errorSize, "关卡文件读取失败 %s。", path);
         valid = 0;
     }
     fclose(file);
     if (!valid) return 0;
+
     if (loaded.count == 0) {
         snprintf(error, errorSize, "关卡文件中没有波次，请先添加敌机。");
         return 0;
     }
+
+    /* 普通关至少一波且不能用 BOSS；Boss 关恰好一条 BOSS 记录且放在最后。 */
+    if (bossLevel == 0) {
+        if (bossCount != 0) {
+            snprintf(error, errorSize, "普通关不能使用 BOSS 类型。");
+            return 0;
+        }
+    } else {
+        if (bossCount != 1 || loaded.events[loaded.count - 1].kind != ENEMY_BOSS) {
+            snprintf(error, errorSize, "Boss 关须恰好一条 BOSS 记录，且放在最后一波。");
+            return 0;
+        }
+    }
+    loaded.hasBoss = bossLevel != 0;
+
     *out = loaded;
     error[0] = '\0';
     return 1;
 }
 
-void WaveSpawnDue(WaveSet *waves, float seconds, EnemySystem *enemies)
+void WaveSpawnDue(WaveSet *waves, float seconds, Pools *pools)
 {
-    for (int i = 0; i < waves->count; i++) {
-        EnemyWave *wave = &waves->items[i];
-        if (wave->spawned || seconds < wave->time) continue;
+    while (waves->next < waves->count &&
+           seconds >= waves->events[waves->next].time) {
+        WaveEvent *wave = &waves->events[waves->next];
         while (wave->emitted < wave->count) {
-            int index = EnemySpawn(enemies, wave->type,
-                                   wave->x + wave->emitted * wave->spacing,
-                                   wave->y, wave->speed);
-            if (index == -1) return;
+            float x = wave->x + wave->emitted * wave->spacing;
+            if (EnemySpawn(pools, wave->kind, x, wave->y) == NO_SLOT) return;
             wave->emitted++;
-            waves->emittedEnemies++;
         }
-        wave->spawned = 1;
         waves->spawnedCount++;
+        waves->next++;
     }
 }

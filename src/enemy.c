@@ -1,15 +1,20 @@
 #include "enemy.h"
+#include "pool.h"
+#include "raylib.h"
 
 #include <math.h>
 #include <string.h>
 
-static const char *typeNames[ENEMY_TYPE_COUNT] = {
+/* B：四类敌机 + Boss，出场/移动/攻击/阶段与受击掉落。
+   全部用 A 的池槽位；死亡只标 pending，由 C 在帧末统一 PoolEndFrame。 */
+
+static const char *kindNames[5] = {
     "LINE", "SINE", "CHASE", "SHOOT", "BOSS"
 };
-static const int typeHp[ENEMY_TYPE_COUNT] = {1, 2, 3, 4, 120};
-static const int typePoints[ENEMY_TYPE_COUNT] = {100, 150, 220, 300, 5000};
-static const float typeRadius[ENEMY_TYPE_COUNT] = {12, 14, 15, 17, 38};
-static const DropKind typeDrops[ENEMY_TYPE_COUNT] = {
+static const int kindHp[5] = {1, 2, 3, 4, 120};
+static const int kindPoints[5] = {100, 150, 220, 300, 5000};
+static const float kindRadius[5] = {12, 14, 15, 17, 38};
+static const DropKind kindDrops[5] = {
     DROP_FIRE, DROP_SHIELD, DROP_LIFE, DROP_BOMB, DROP_NONE
 };
 
@@ -20,134 +25,85 @@ static float ClampFloat(float value, float minimum, float maximum)
     return value;
 }
 
-int EnemyTypeFromName(const char *name, EnemyType *type)
+int EnemyKindFromName(const char *name, EnemyKind *kind)
 {
-    for (int i = 0; i < ENEMY_TYPE_COUNT; i++) {
-        if (strcmp(name, typeNames[i]) == 0) {
-            *type = (EnemyType)i;
+    for (int i = 0; i < 5; i++) {
+        if (strcmp(name, kindNames[i]) == 0) {
+            *kind = (EnemyKind)i;
             return 1;
         }
     }
     return 0;
 }
 
-Color EnemyTypeColor(EnemyType type)
+int EnemySpawn(Pools *pools, EnemyKind kind, float x, float y)
 {
-    switch (type) {
-        case ENEMY_LINE: return RED;
-        case ENEMY_SINE: return DARKGREEN;
-        case ENEMY_CHASE: return ORANGE;
-        case ENEMY_SHOOT: return PURPLE;
-        case ENEMY_BOSS: return VIOLET;
-        default: return GRAY;
-    }
+    int slot = PoolTakeEnemy(pools);
+    if (slot == NO_SLOT || kind < ENEMY_LINE || kind > ENEMY_BOSS) return NO_SLOT;
+
+    Enemy *e = &pools->enemies[slot];
+    e->kind = kind;
+    e->x = e->previousX = e->baseX = x;
+    e->y = e->previousY = y;
+    e->radius = kindRadius[kind];
+    e->speed = (kind == ENEMY_BOSS) ? 100.0f : 60.0f;
+    e->fireTimer = 0.8f;
+    e->hp = e->maxHp = kindHp[kind];
+    e->points = kindPoints[kind];
+    e->drop = kindDrops[kind];
+    e->age = 0.0f;
+    e->moveTime = 0.0f;
+    e->attackStep = 0;
+    e->raging = 0;
+    e->arrived = 0;
+    return slot;
 }
 
-void EnemySystemInit(EnemySystem *system)
-{
-    *system = (EnemySystem){0};
-    system->enemyFreeHead = 0;
-    for (int i = 0; i < ENEMY_CAP; i++) {
-        system->enemies[i].nextFree = i + 1;
-    }
-    system->enemies[ENEMY_CAP - 1].nextFree = -1;
-}
-
-int EnemySpawn(EnemySystem *system, EnemyType type,
-               float x, float y, float speed)
-{
-    int index = system->enemyFreeHead;
-    if (index == -1 || type < ENEMY_LINE || type >= ENEMY_TYPE_COUNT) {
-        return -1;
-    }
-
-    Enemy *enemy = &system->enemies[index];
-    system->enemyFreeHead = enemy->nextFree;
-    *enemy = (Enemy){
-        .active = 1,
-        .nextFree = -1,
-        .type = type,
-        .x = x,
-        .y = y,
-        .previousX = x,
-        .previousY = y,
-        .baseX = x,
-        .speed = speed,
-        .radius = typeRadius[type],
-        .fireTimer = 0.8f,
-        .hp = typeHp[type],
-        .maxHp = typeHp[type],
-        .points = typePoints[type],
-        .drop = typeDrops[type]
-    };
-    system->enemyCount++;
-    return index;
-}
-
-static void ReleaseEnemy(EnemySystem *system, int index)
-{
-    Enemy *enemy = &system->enemies[index];
-    enemy->active = 0;
-    enemy->pending = 0;
-    enemy->nextFree = system->enemyFreeHead;
-    system->enemyFreeHead = index;
-    system->enemyCount--;
-}
-
-void EnemyMarkRemove(EnemySystem *system, int index)
-{
-    if (index >= 0 && index < ENEMY_CAP && system->enemies[index].active &&
-        system->enemies[index].type != ENEMY_BOSS) {
-        system->enemies[index].pending = 1;
-    }
-}
-
-/* A kill result is produced once, before the slot is recycled. */
-EnemyHit EnemyDamage(EnemySystem *system, int index, int damage)
+EnemyHit EnemyDamage(Enemy *e, int damage)
 {
     EnemyHit result = {0};
-    if (index < 0 || index >= ENEMY_CAP || damage <= 0) return result;
-    Enemy *enemy = &system->enemies[index];
-    if (!enemy->active || enemy->pending) return result;
-    enemy->hp = damage >= enemy->hp ? 0 : enemy->hp - damage;
-    if (enemy->type == ENEMY_BOSS && !enemy->raging &&
-        enemy->hp <= enemy->maxHp / 2) {
-        enemy->raging = 1;
-        if (enemy->fireTimer > 0.9f) enemy->fireTimer = 0.9f;
-    }
-    if (enemy->hp > 0) return result;
+    if (e == NULL || damage <= 0 || !e->active || e->pending) return result;
 
-    enemy->pending = 1;
+    e->hp = damage >= e->hp ? 0 : e->hp - damage;
+    if (e->kind == ENEMY_BOSS && !e->raging && e->hp <= e->maxHp / 2) {
+        e->raging = 1;
+        if (e->fireTimer > 0.9f) e->fireTimer = 0.9f;
+    }
+    if (e->hp > 0) return result;
+
+    /* B 自己标记死亡对象待回收；返回击杀标记、分值、掉落给 C。 */
+    e->pending = 1;
     result.killed = 1;
-    result.bossKilled = enemy->type == ENEMY_BOSS;
-    result.points = enemy->points;
-    result.drop = enemy->drop;
-    result.x = enemy->x;
-    result.y = enemy->y;
+    result.points = e->points;
+    result.drop = e->drop;
     return result;
 }
 
-static void BossAttack(Enemy *boss, BulletPool *bullets, float playerX, float playerY)
+/* ---------- Boss 攻击：散射 + 瞄准，半血更多弹 ---------- */
+static void BossAttack(Enemy *boss, Pools *pools, const Player *p)
 {
     float speed = boss->raging ? 160.0f : 125.0f;
-    float originY = boss->y + boss->radius + 6;
+    float originY = boss->y + boss->radius + 6.0f;
     if (boss->attackStep % 2 == 0) {
         int count = boss->raging ? 11 : 7;
         float step = boss->raging ? 0.14f : 0.22f;
         for (int i = 0; i < count; i++) {
             float angle = (i - (count - 1) * 0.5f) * step;
-            BulletSpawn(bullets, SIDE_ENEMY, boss->x, originY,
-                        sinf(angle) * speed, cosf(angle) * speed, 5);
+            int slot = PoolTakeBullet(pools);
+            if (slot == NO_SLOT) return;
+            Bullet *b = &pools->bullets[slot];
+            b->x = boss->x;
+            b->y = originY;
+            b->vx = sinf(angle) * speed;
+            b->vy = cosf(angle) * speed;
+            b->radius = 5.0f;
+            b->side = SIDE_ENEMY;
         }
-    } else {
-        float dx = playerX - boss->x;
-        float dy = playerY - originY;
+    } else if (p != NULL) {
+        float dx = p->x - boss->x;
+        float dy = p->y - originY;
         float length = sqrtf(dx * dx + dy * dy);
-        if (length < 0.001f) {
-            dx = 0;
-            dy = 1;
-            length = 1;
-        }
+        if (length < 0.001f) { dx = 0.0f; dy = 1.0f; length = 1.0f; }
         dx /= length;
         dy /= length;
         int count = boss->raging ? 3 : 1;
@@ -155,146 +111,151 @@ static void BossAttack(Enemy *boss, BulletPool *bullets, float playerX, float pl
             float angle = (i - (count - 1) * 0.5f) * 0.12f;
             float vx = dx * cosf(angle) - dy * sinf(angle);
             float vy = dx * sinf(angle) + dy * cosf(angle);
-            BulletSpawn(bullets, SIDE_ENEMY, boss->x, originY,
-                        vx * speed, vy * speed, 5);
+            int slot = PoolTakeBullet(pools);
+            if (slot == NO_SLOT) return;
+            Bullet *b = &pools->bullets[slot];
+            b->x = boss->x;
+            b->y = originY;
+            b->vx = vx * speed;
+            b->vy = vy * speed;
+            b->radius = 5.0f;
+            b->side = SIDE_ENEMY;
         }
     }
     boss->attackStep++;
 }
 
-static void UpdateBoss(Enemy *boss, BulletPool *bullets, float playerX,
-                       float playerY, float dt, int screenWidth)
+static void UpdateBoss(Enemy *boss, Pools *pools, const Player *p, float dt)
 {
     if (!boss->arrived) {
         boss->y += boss->speed * dt;
         if (boss->y < BOSS_HOLD_Y) return;
         boss->y = BOSS_HOLD_Y;
         boss->arrived = 1;
-        boss->baseX = ClampFloat(boss->baseX, 115, screenWidth - 115);
+        boss->baseX = ClampFloat(boss->baseX, 115.0f, SCREEN_W - 115.0f);
     }
     boss->moveTime += dt;
     boss->x = boss->baseX + 65.0f * sinf(boss->moveTime * 0.7f);
     boss->fireTimer -= dt;
-    if (boss->fireTimer <= 0) {
-        BossAttack(boss, bullets, playerX, playerY);
+    if (boss->fireTimer <= 0.0f) {
+        BossAttack(boss, pools, p);
         boss->fireTimer = boss->raging ? 0.9f : 1.5f;
     }
 }
 
-void EnemySystemUpdate(EnemySystem *system, BulletPool *bullets,
-                       float playerX, float playerY, float dt,
-                       int screenWidth, int screenHeight)
+void EnemyUpdateAll(Pools *pools, const Player *p, float dt)
 {
     for (int i = 0; i < ENEMY_CAP; i++) {
-        Enemy *enemy = &system->enemies[i];
-        if (!enemy->active || enemy->pending) continue;
+        Enemy *e = &pools->enemies[i];
+        if (!e->active || e->pending) continue;
 
-        enemy->previousX = enemy->x;
-        enemy->previousY = enemy->y;
-        enemy->age += dt;
-        if (enemy->type == ENEMY_BOSS) {
-            UpdateBoss(enemy, bullets, playerX, playerY, dt, screenWidth);
+        e->previousX = e->x;
+        e->previousY = e->y;
+        e->age += dt;
+
+        if (e->kind == ENEMY_BOSS) {
+            UpdateBoss(e, pools, p, dt);
             continue;
         }
-        enemy->y += enemy->speed * dt;
 
-        switch (enemy->type) {
+        e->y += e->speed * dt;
+        switch (e->kind) {
             case ENEMY_LINE:
                 break;
             case ENEMY_SINE:
-                enemy->x = enemy->baseX + 50.0f * sinf(enemy->age * 3.0f);
+                e->x = e->baseX + 50.0f * sinf(e->age * 3.0f);
                 break;
-            case ENEMY_CHASE: {
-                float vx = ClampFloat((playerX - enemy->x) * 2.0f, -80.0f, 80.0f);
-                enemy->x += vx * dt;
+            case ENEMY_CHASE:
+                if (p != NULL) {
+                    float vx = ClampFloat((p->x - e->x) * 2.0f, -80.0f, 80.0f);
+                    e->x += vx * dt;
+                }
                 break;
-            }
             case ENEMY_SHOOT:
-                if (enemy->y - enemy->radius >= 0.0f &&
-                    enemy->y - enemy->radius <= screenHeight) {
-                    enemy->fireTimer -= dt;
-                    if (enemy->fireTimer <= 0.0f) {
-                        BulletSpawn(bullets, SIDE_ENEMY, enemy->x,
-                                    enemy->y + enemy->radius + 6, 0, 190, 5);
-                        enemy->fireTimer = 1.2f;
+                if (e->y - e->radius >= 0.0f && e->y - e->radius <= SCREEN_H) {
+                    e->fireTimer -= dt;
+                    if (e->fireTimer <= 0.0f) {
+                        int slot = PoolTakeBullet(pools);
+                        if (slot != NO_SLOT) {
+                            Bullet *b = &pools->bullets[slot];
+                            b->x = e->x;
+                            b->y = e->y + e->radius + 6.0f;
+                            b->vx = 0.0f;
+                            b->vy = 190.0f;
+                            b->radius = 5.0f;
+                            b->side = SIDE_ENEMY;
+                        }
+                        e->fireTimer = 1.2f;
                     }
                 }
                 break;
             default:
                 break;
         }
-        enemy->x = ClampFloat(enemy->x, enemy->radius,
-                              screenWidth - enemy->radius);
+        e->x = ClampFloat(e->x, e->radius, SCREEN_W - e->radius);
     }
-
 }
 
-void EnemySystemEndFrame(EnemySystem *system, int screenHeight)
+void EnemyDrawAll(const Pools *pools)
 {
     for (int i = 0; i < ENEMY_CAP; i++) {
-        Enemy *enemy = &system->enemies[i];
-        if (enemy->active &&
-            (enemy->pending || (enemy->type != ENEMY_BOSS &&
-                                enemy->y - enemy->radius > screenHeight))) {
-            ReleaseEnemy(system, i);
+        const Enemy *e = &pools->enemies[i];
+        if (!e->active || e->pending) continue;
+
+        Color color;
+        switch (e->kind) {
+            case ENEMY_LINE:  color = RED;       break;
+            case ENEMY_SINE:  color = DARKGREEN; break;
+            case ENEMY_CHASE: color = ORANGE;    break;
+            case ENEMY_SHOOT: color = PURPLE;    break;
+            case ENEMY_BOSS:  color = e->raging ? RED : VIOLET; break;
+            default:          color = GRAY;      break;
         }
-    }
-}
 
-void EnemySystemDraw(const EnemySystem *system)
-{
-    for (int i = 0; i < ENEMY_CAP; i++) {
-        const Enemy *enemy = &system->enemies[i];
-        if (!enemy->active || enemy->pending) continue;
-
-        Color color = EnemyTypeColor(enemy->type);
-        if (enemy->raging) color = RED;
-        switch (enemy->type) {
+        switch (e->kind) {
             case ENEMY_LINE:
-                DrawRectangle((int)enemy->x - 12, (int)enemy->y - 12,
-                              24, 24, color);
+                DrawRectangle((int)e->x - 12, (int)e->y - 12, 24, 24, color);
                 break;
             case ENEMY_SINE:
-                DrawCircleV((Vector2){enemy->x, enemy->y}, enemy->radius, color);
+                DrawCircle((int)e->x, (int)e->y, (int)e->radius, color);
                 break;
             case ENEMY_CHASE:
-                DrawTriangle((Vector2){enemy->x, enemy->y + 15},
-                             (Vector2){enemy->x + 15, enemy->y - 15},
-                             (Vector2){enemy->x - 15, enemy->y - 15}, color);
+                DrawTriangle((Vector2){e->x, e->y + 15},
+                             (Vector2){e->x + 15, e->y - 15},
+                             (Vector2){e->x - 15, e->y - 15}, color);
                 break;
             case ENEMY_SHOOT:
-                DrawCircleV((Vector2){enemy->x, enemy->y}, enemy->radius, color);
-                DrawCircleLines((int)enemy->x, (int)enemy->y,
-                                enemy->radius + 3, color);
-                DrawRectangle((int)enemy->x - 4, (int)enemy->y + 10,
-                              8, 14, color);
+                DrawCircle((int)e->x, (int)e->y, (int)e->radius, color);
+                DrawCircleLines((int)e->x, (int)e->y, (int)e->radius + 3, color);
+                DrawRectangle((int)e->x - 4, (int)e->y + 10, 8, 14, color);
                 break;
             case ENEMY_BOSS:
-                DrawRectangle((int)enemy->x - 54, (int)enemy->y - 12, 108, 25, color);
-                DrawCircleV((Vector2){enemy->x, enemy->y}, enemy->radius, color);
-                DrawCircleV((Vector2){enemy->x, enemy->y}, 17, DARKPURPLE);
-                DrawCircleV((Vector2){enemy->x, enemy->y}, 8, GOLD);
-                DrawRectangle((int)enemy->x - 5, (int)enemy->y + 22, 10, 22, color);
+                DrawRectangle((int)e->x - 54, (int)e->y - 12, 108, 25, color);
+                DrawCircle((int)e->x, (int)e->y, (int)e->radius, color);
+                DrawCircle((int)e->x, (int)e->y, 17, DARKPURPLE);
+                DrawCircle((int)e->x, (int)e->y, 8, GOLD);
+                DrawRectangle((int)e->x - 5, (int)e->y + 22, 10, 22, color);
                 break;
             default:
                 break;
         }
 
-        if (enemy->type == ENEMY_BOSS) continue;
-        int barWidth = (int)(enemy->radius * 2);
-        int barX = (int)(enemy->x - enemy->radius);
-        int barY = (int)(enemy->y - enemy->radius - 8);
+        if (e->kind == ENEMY_BOSS) continue;
+        int barWidth = (int)(e->radius * 2);
+        int barX = (int)(e->x - e->radius);
+        int barY = (int)(e->y - e->radius - 8);
         DrawRectangle(barX, barY, barWidth, 3, LIGHTGRAY);
-        DrawRectangle(barX, barY, barWidth * enemy->hp / enemy->maxHp, 3, color);
+        if (e->maxHp > 0) {
+            DrawRectangle(barX, barY, barWidth * e->hp / e->maxHp, 3, color);
+        }
     }
-
 }
 
-const Enemy *EnemyFindBoss(const EnemySystem *system)
+const Enemy *EnemyFindBoss(const Pools *pools)
 {
     for (int i = 0; i < ENEMY_CAP; i++) {
-        const Enemy *enemy = &system->enemies[i];
-        if (enemy->active && !enemy->pending && enemy->type == ENEMY_BOSS) return enemy;
+        const Enemy *e = &pools->enemies[i];
+        if (e->active && !e->pending && e->kind == ENEMY_BOSS) return e;
     }
     return NULL;
 }

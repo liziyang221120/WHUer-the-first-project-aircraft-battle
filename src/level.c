@@ -1,8 +1,14 @@
 #include "level.h"
+#include "pool.h"
+#include "waves.h"
+#include "player.h"
+#include "bullet.h"
+#include "enemy.h"
 #include "collision.h"
 
 #include <math.h>
 #include <stdio.h>
+#include <string.h>
 
 static const char *levelPaths[LEVEL_COUNT] = {
     "assets/levels/level1.txt", "assets/levels/level2.txt",
@@ -30,57 +36,59 @@ int LevelStart(GameSession *game, int index, char *error, size_t errorSize)
         snprintf(error, errorSize, "关卡编号无效。");
         return 0;
     }
+    int bossLevel = (index == 3) ? 1 : 0;
     WaveSet loaded;
-    if (!WaveLoad(&loaded, LevelPath(index), error, errorSize)) return 0;
-    if ((index < 3 && loaded.hasBoss) || (index == 3 && !loaded.hasBoss)) {
-        snprintf(error, errorSize, "前 3 关应使用普通敌机，第 4 关须以一架首领收尾。");
-        return 0;
-    }
-    *game = (GameSession){0};
+    if (!WaveLoad(&loaded, LevelPath(index), bossLevel, error, errorSize)) return 0;
+
+    memset(game, 0, sizeof *game);
     game->levelIndex = index;
     game->state = LEVEL_RUNNING;
     game->waves = loaded;
-    EnemySystemInit(&game->enemies);
-    BulletPoolInit(&game->bullets);
+    PoolInit(&game->pools);
     DropPoolInit(&game->drops);
     PlayerReset(&game->player);
     error[0] = '\0';
     return 1;
 }
 
-/* Limit individual movement steps after a stalled frame while retaining time. */
-static void UpdateStep(GameSession *game, PlayerInput input, float dt)
+/* 单步推进一帧，严格按《三人对接手册》第三节的顺序：
+   计时 -> 生成 -> 玩家/敌机/子弹更新 -> 道具下落 -> 三类碰撞+拾取
+   -> 帧末回收 -> 胜负判定。 */
+static void UpdateStep(GameSession *game, float dt)
 {
     game->stats.seconds += dt;
-    if (game->stats.pickupNoticeTime > 0) game->stats.pickupNoticeTime -= dt;
-    WaveSpawnDue(&game->waves, game->stats.seconds, &game->enemies);
-    PlayerUpdate(&game->player, &game->bullets, &game->stats, input, dt,
-                 GAME_WIDTH, GAME_HEIGHT);
-    EnemySystemUpdate(&game->enemies, &game->bullets, game->player.x, game->player.y,
-                      dt, GAME_WIDTH, GAME_HEIGHT);
-    BulletUpdateAll(&game->bullets, dt);
-    DropUpdateAll(&game->drops, dt);
-    CollisionResolve(&game->enemies, &game->bullets, &game->drops,
-                     &game->player, &game->stats);
-    EnemySystemEndFrame(&game->enemies, GAME_HEIGHT);
-    BulletPoolEndFrame(&game->bullets, GAME_WIDTH, GAME_HEIGHT);
-    DropPoolEndFrame(&game->drops, GAME_HEIGHT);
+    if (game->stats.pickupNoticeTime > 0.0f) {
+        game->stats.pickupNoticeTime -= dt;
+    }
 
+    WaveSpawnDue(&game->waves, game->stats.seconds, &game->pools);
+    PlayerUpdate(&game->player, &game->pools, &game->stats, dt);
+    EnemyUpdateAll(&game->pools, &game->player, dt);
+    BulletUpdateAll(&game->pools, dt);
+    DropUpdateAll(&game->drops, dt);
+
+    CollisionResolve(&game->pools, &game->drops, &game->player, &game->stats);
+
+    PoolEndFrame(&game->pools);
+    DropPoolEndFrame(&game->drops);
+
+    /* 生命归零优先失败；普通关波次用完且无敌机，Boss 关用击杀标记。 */
     if (game->player.lives <= 0) {
         game->state = LEVEL_FAILED;
-    } else if ((game->waves.hasBoss && game->stats.bossDefeated) ||
-               (!game->waves.hasBoss && game->waves.spawnedCount == game->waves.count &&
-                game->enemies.enemyCount == 0)) {
+    } else if (game->waves.hasBoss) {
+        if (game->stats.bossDefeated) game->state = LEVEL_CLEARED;
+    } else if (game->waves.next >= game->waves.count &&
+               PoolCountEnemies(&game->pools) == 0) {
         game->state = LEVEL_CLEARED;
     }
 }
 
-void LevelUpdate(GameSession *game, PlayerInput input, float dt)
+void LevelUpdate(GameSession *game, float dt)
 {
-    if (game->state != LEVEL_RUNNING || !isfinite(dt) || dt <= 0) return;
-    while (dt > 0 && game->state == LEVEL_RUNNING) {
+    if (game->state != LEVEL_RUNNING || !isfinite(dt) || dt <= 0.0f) return;
+    while (dt > 0.0f && game->state == LEVEL_RUNNING) {
         float step = dt > 1.0f / 60 ? 1.0f / 60 : dt;
-        UpdateStep(game, input, step);
+        UpdateStep(game, step);
         dt -= step;
     }
 }
