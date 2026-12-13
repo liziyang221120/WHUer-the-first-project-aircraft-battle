@@ -1,4 +1,5 @@
 @echo off
+rem 一键编译：.\build.cmd 出调试版，.\build.cmd release 出优化版，看到 Build OK 再运行 game.exe
 setlocal
 cd /d "%~dp0"
 set "sources=src/main.c src/ui_text.c src/editor.c src/level.c src/waves.c src/enemy.c src/bullet.c src/player.c src/pool.c src/drops.c src/collision.c src/ranking.c src/perf.c"
