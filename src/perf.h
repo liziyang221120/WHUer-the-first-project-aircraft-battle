@@ -24,6 +24,10 @@ typedef struct {
     float p95Ms;
     float maxMs;
     float slowRatio;
+    /* 每帧实际工作耗时（更新 + 绘制提交，不含垂直同步等待），用来区分代码瓶颈与外部干扰 */
+    float work[PERF_SAMPLE_CAP];
+    int workCount;
+    float workAvgMs, workP95Ms, workMaxMs;
 } PerfStats;
 
 /* 压力场景：无波次，顶部维持高血量普通敌机，玩家可移动，弹由场景补齐。 */
@@ -39,6 +43,9 @@ int PerfVisibleBullets(const Pools *pools);
 int PerfRecordFrame(PerfStats *stats, float frameTime, int visibleBullets);
 
 void PerfFinish(PerfStats *stats);
+
+/* 记录一帧的工作耗时（秒），只在采样期内生效。 */
+void PerfRecordWork(PerfStats *stats, float workSeconds);
 
 /* 原始数据与汇总写入 CSV，失败返回 0。 */
 int PerfSaveCsv(const PerfStats *stats, const char *path);

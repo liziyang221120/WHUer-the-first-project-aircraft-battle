@@ -47,6 +47,7 @@ int LevelStart(GameSession *game, int index, char *error, size_t errorSize)
     PoolInit(&game->pools);
     DropPoolInit(&game->drops);
     PlayerReset(&game->player);
+    EnemySetHardMode(0);          /* 正式关卡：稀疏弹幕 */
     error[0] = '\0';
     return 1;
 }
@@ -60,10 +61,16 @@ static void UpdateStep(GameSession *game, float dt)
     if (game->stats.pickupNoticeTime > 0.0f) {
         game->stats.pickupNoticeTime -= dt;
     }
+    /* 连击计时：2.5 秒内没有新击落则断连 */
+    if (game->stats.comboTimer > 0.0f) {
+        game->stats.comboTimer -= dt;
+        if (game->stats.comboTimer <= 0.0f) game->stats.combo = 0;
+    }
 
     WaveSpawnDue(&game->waves, game->stats.seconds, &game->pools);
     PlayerUpdate(&game->player, &game->pools, &game->stats, dt);
     EnemyUpdateAll(&game->pools, &game->player, dt);
+    PlayerSkillsApply(&game->player, &game->pools, dt);
     BulletUpdateAll(&game->pools, dt);
     DropUpdateAll(&game->drops, dt);
 

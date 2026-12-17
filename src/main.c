@@ -10,6 +10,7 @@
 #include "bullet.h"
 #include "enemy.h"
 #include "drops.h"
+#include "sprites.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -99,10 +100,26 @@ static void DrawPlayHud(const GameSession *game)
     UiDrawText(TextFormat("生命 %d   火力 %d级   护盾 %s",
                           player->lives, player->fireLevel, player->shield ? "已开启" : "无"),
                10, 42, 16, DARKGRAY);
-    UiDrawText(TextFormat("波次 %d/%d   敌机 %d",
+    UiDrawText(TextFormat("波次 %d/%d   敌机 %d   擦弹 %d",
                           game->waves.spawnedCount, game->waves.count,
-                          PoolCountEnemies(&game->pools)), 10, 60, 14, DARKGRAY);
+                          PoolCountEnemies(&game->pools), stats->grazes), 10, 60, 14, DARKGRAY);
+    if (stats->combo >= 2) {
+        int layers = stats->combo - 1 < 20 ? stats->combo - 1 : 20;
+        UiDrawText(TextFormat("连击 %d  ×%.1f", stats->combo, 1.0f + 0.1f * (float)layers),
+                   318, 4, 17, (Color){230, 70, 120, 255});
+    }
     UiDrawText("方向键移动 / 空格射击 / P 或 Esc 暂停", 10, 78, 14, GRAY);
+
+    /* 右上角：生效中的限时技能与剩余秒数 */
+    const Color skillColors[SKILL_COUNT] = {
+        {230, 100, 30, 255}, {60, 120, 230, 255}, {160, 70, 230, 255}, {210, 150, 0, 255}};
+    for (int k = 0, row = 0; k < SKILL_COUNT; k++) {
+        float t = player->skillTime[k];
+        if (t <= 0.0f) continue;
+        UiDrawText(TextFormat("%s %.1f秒", DropName((DropKind)(DROP_RAPID + k)), t),
+                   318, 24 + row * 18, 15, skillColors[k]);
+        row++;
+    }
 
     const Enemy *boss = EnemyFindBoss(&game->pools);
     if (boss) {
@@ -110,7 +127,9 @@ static void DrawPlayHud(const GameSession *game)
         if (filled < 0.0f) filled = 0.0f;
         if (filled > 360.0f) filled = 360.0f;
         Color color = boss->raging ? RED : PURPLE;
-        const char *attack = boss->attackStep == 0 ? "入场中"
+        const char *skill = EnemyBossSkillName(boss);
+        const char *attack = skill[0] ? skill
+                             : boss->attackStep == 0 ? "入场中"
                              : ((boss->attackStep - 1) % 2 == 0 ? "散射弹幕" : "瞄准射击");
         UiDrawText(TextFormat("首领 %d/%d   %s   %s", boss->hp, boss->maxHp,
                               boss->raging ? "狂暴" : "普通", attack), 60, 96, 14, color);
@@ -303,8 +322,30 @@ static Rectangle ScreenViewport(int width, int height)
                        width * scale, height * scale};
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
+    /* game.exe --perf：直接跑性能测试，采样结束写 data/perf.csv 后自动退出 */
+    /* --perf-uncapped：同一场景但不锁 60 帧，用来判断显卡/代码是否有余量 */
+    int uncapped = argc > 1 && strcmp(argv[1], "--perf-uncapped") == 0;
+    int autoPerf = uncapped || (argc > 1 && strcmp(argv[1], "--perf") == 0);
+    int quit = 0;
+    /* 双击 dist\game.exe 时工作目录是 dist，找不到 assets：
+       依次尝试当前目录、exe 所在目录、exe 上一级目录，找到 assets/levels 就切过去。 */
+    if (!DirectoryExists("assets/levels")) {
+        const char *appDir = GetApplicationDirectory();
+        char parent[1024];
+        snprintf(parent, sizeof parent, "%s..", appDir);
+        const char *candidates[2] = {appDir, parent};
+        for (int i = 0; i < 2; i++) {
+            char probe[1100];
+            snprintf(probe, sizeof probe, "%s/assets/levels", candidates[i]);
+            if (DirectoryExists(probe)) {
+                ChangeDirectory(candidates[i]);
+                break;
+            }
+        }
+    }
+
     App app;
     memset(&app, 0, sizeof app);
     RankingInit(&app.ranking);
@@ -317,8 +358,10 @@ int main(void)
         CloseWindow();
         return 1;
     }
+    /* 贴图图集：失败时各模块自动退回几何图形，游戏仍可运行 */
+    if (!SpritesInit()) TraceLog(LOG_WARNING, "Sprite atlas failed, using fallback shapes.");
     SetExitKey(KEY_NULL);
-    SetTargetFPS(60);
+    SetTargetFPS(uncapped ? 0 : 60);
 
     int monitor = GetCurrentMonitor();
     float fitW = ((float)GetMonitorWidth(monitor) - 120.0f) / (float)SCREEN_W;
@@ -343,7 +386,10 @@ int main(void)
     RenderTexture2D editorTarget = LoadRenderTexture(EDITOR_WIDTH, EDITOR_HEIGHT);
     SetTextureFilter(editorTarget.texture, TEXTURE_FILTER_BILINEAR);
 
-    while (!WindowShouldClose()) {
+    if (autoPerf) StartPerf(&app);
+
+    while (!WindowShouldClose() && !quit) {
+        double frameStart = GetTime();
         float dt = GetFrameTime();
         if (!isfinite(dt) || dt < 0.0f) dt = 0.0f;
         if (dt > 0.1f) dt = 0.1f;
@@ -417,6 +463,7 @@ int main(void)
                 PerfUpdate(&app.game, dt);
                 if (PerfRecordFrame(&app.perf, dt, PerfVisibleBullets(&app.game.pools))) {
                     if (!PerfSaveCsv(&app.perf, "data/perf.csv")) app.perfCsvFailed = 1;
+                    if (autoPerf) quit = 1;
                 }
                 break;
 
@@ -456,12 +503,14 @@ int main(void)
         Rectangle source = {0.0f, 0.0f, (float)frame.texture.width, -(float)frame.texture.height};
         Rectangle dest = ScreenViewport(frame.texture.width, frame.texture.height);
         DrawTexturePro(frame.texture, source, dest, (Vector2){0.0f, 0.0f}, 0.0f, WHITE);
+        if (app.screen == SCREEN_PERF) PerfRecordWork(&app.perf, (float)(GetTime() - frameStart));
         EndDrawing();
     }
 
     UnloadRenderTexture(editorTarget);
     UnloadRenderTexture(target);
     EditorClose(&app.editor);
+    SpritesClose();
     UiTextClose();
     CloseWindow();
     return 0;

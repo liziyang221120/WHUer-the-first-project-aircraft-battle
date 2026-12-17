@@ -2,6 +2,8 @@
 #include "ui_text.h"
 #include "raylib.h"
 
+#include <math.h>
+
 /* C：道具下落与绘制，行为对齐 A 手册的四种效果提示。 */
 
 void DropPoolInit(DropPool *pool)
@@ -21,7 +23,7 @@ void DropPoolInit(DropPool *pool)
 int DropSpawn(DropPool *pool, DropKind kind, float x, float y)
 {
     int index = pool->freeHead;
-    if (index == NO_SLOT || kind <= DROP_NONE || kind > DROP_LIFE) return NO_SLOT;
+    if (index == NO_SLOT || kind <= DROP_NONE || kind >= DROP_KIND_COUNT) return NO_SLOT;
 
     Drop *drop = &pool->items[index];
     pool->freeHead = drop->nextFree;
@@ -67,18 +69,32 @@ const char *DropName(DropKind kind)
         case DROP_SHIELD: return "护盾";
         case DROP_BOMB:   return "清屏炸弹";
         case DROP_LIFE:   return "增加生命";
+        case DROP_RAPID:  return "疾风连射";
+        case DROP_SLOW:   return "时间缓流";
+        case DROP_HOMING: return "追踪羽毛";
+        case DROP_GUARD:  return "无敌金钟罩";
         default:          return "";
     }
 }
 
 void DropDrawAll(const DropPool *pool)
 {
-    const Color colors[5] = {GRAY, DARKGREEN, SKYBLUE, ORANGE, PINK};
-    const char *labels[5] = {"", "火", "盾", "炸", "命"};
+    const Color colors[DROP_KIND_COUNT] = {
+        GRAY, DARKGREEN, SKYBLUE, ORANGE, PINK,
+        {255, 120, 40, 255}, {110, 170, 255, 255}, {200, 110, 255, 255}, {255, 205, 40, 255}};
+    const char *labels[DROP_KIND_COUNT] = {"", "火", "盾", "炸", "命", "疾", "缓", "追", "罩"};
+    float pulse = 0.5f + 0.5f * sinf((float)GetTime() * 8.0f);
     for (int i = 0; i < DROP_CAP; i++) {
         const Drop *drop = &pool->items[i];
         if (!drop->active || drop->pending) continue;
-        DrawCircle((int)drop->x, (int)drop->y, (int)drop->radius + 2, DARKGRAY);
+        int skill = drop->kind >= DROP_RAPID;
+        if (skill) {
+            /* 技能球：外圈呼吸光晕 + 白边，和普通道具区分 */
+            Color glow = colors[drop->kind];
+            glow.a = 90;
+            DrawCircleV((Vector2){drop->x, drop->y}, drop->radius + 6.0f + 3.0f * pulse, glow);
+        }
+        DrawCircle((int)drop->x, (int)drop->y, (int)drop->radius + 2, skill ? WHITE : DARKGRAY);
         DrawCircle((int)drop->x, (int)drop->y, (int)drop->radius, colors[drop->kind]);
         UiDrawText(labels[drop->kind],
                    (int)drop->x - UiMeasureText(labels[drop->kind], 14) / 2,

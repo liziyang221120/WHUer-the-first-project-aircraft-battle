@@ -5,7 +5,7 @@
    坐标取物体中心，速度单位像素/秒，时间单位秒。 */
 #define SCREEN_W 480
 #define SCREEN_H 640
-#define BULLET_CAP 512
+#define BULLET_CAP 1024
 #define ENEMY_CAP 128
 #define WAVE_CAP 128
 #define NO_SLOT (-1)
@@ -19,8 +19,14 @@ typedef enum {
     ENEMY_LINE, ENEMY_SINE, ENEMY_CHASE, ENEMY_SHOOT, ENEMY_BOSS
 } EnemyKind;
 typedef enum {
-    DROP_NONE, DROP_FIRE, DROP_SHIELD, DROP_BOMB, DROP_LIFE
+    DROP_NONE, DROP_FIRE, DROP_SHIELD, DROP_BOMB, DROP_LIFE,
+    /* 限时技能：击落敌机时 30% 概率额外掉落 */
+    DROP_RAPID, DROP_SLOW, DROP_HOMING, DROP_GUARD,
+    DROP_KIND_COUNT
 } DropKind;
+
+/* 技能下标 = 掉落类型 - DROP_RAPID */
+enum { SKILL_RAPID, SKILL_SLOW, SKILL_HOMING, SKILL_GUARD, SKILL_COUNT };
 
 typedef struct {
     int active, pending, nextFree;
@@ -28,6 +34,14 @@ typedef struct {
     Side side;
     /* 集成新增：上一帧坐标，供 C 做连续碰撞（谁写：A/B 更新；谁读：C 碰撞） */
     float previousX, previousY;
+    /* 贴图新增：sprite 为 SpriteId，-1 表示按阵营自动选；angle/spin 为自转角度与角速度（度、度/秒） */
+    int sprite;
+    float angle, spin;
+    /* 弹幕轨迹新增：age 存活秒数；turn 速度方向角速度（度/秒，正值顺时针，只在前 1.6 秒生效）；
+       accel 沿速度方向的加速度（像素/秒²，负值为减速）；waveAmp/waveFreq 蛇形摆动（度、弧度/秒） */
+    float age, turn, accel, waveAmp, waveFreq;
+    /* 擦弹：该敌弹已计过擦弹分（谁写/读：C 碰撞） */
+    int grazed;
 } Bullet;
 
 typedef struct {
@@ -40,6 +54,9 @@ typedef struct {
     int arrived;
     float moveTime;
     float previousX, previousY;
+    /* Boss 召唤与二阶段技能（谁写/读：B） */
+    int skillState, skillCycle, skillShots;
+    float skillTimer, skillTime, summonTimer, skillX, skillAngle, skillY;
 } Enemy;
 
 typedef struct {
@@ -53,6 +70,8 @@ typedef struct {
     int lives, fireLevel, shield;
     /* 集成新增：连续碰撞用上一帧坐标（谁写：A；谁读：C） */
     float previousX, previousY;
+    /* 限时技能剩余秒数，按 SKILL_* 下标 */
+    float skillTime[SKILL_COUNT];
 } Player;
 
 typedef struct {
@@ -62,6 +81,9 @@ typedef struct {
     int kills, bossDefeated;
     DropKind lastDrop;
     float pickupNoticeTime;
+    /* 连击与擦弹（谁写：C 碰撞/关卡；谁读：C HUD） */
+    int combo, maxCombo, grazes;
+    float comboTimer;
 } Stats;
 
 typedef struct {

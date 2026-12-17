@@ -14,6 +14,10 @@ void PoolInit(Pools *pools)
         b->x = b->y = b->vx = b->vy = b->radius = 0.0f;
         b->previousX = b->previousY = 0.0f;
         b->side = SIDE_PLAYER;
+        b->sprite = -1;
+        b->angle = b->spin = 0.0f;
+        b->age = b->turn = b->accel = b->waveAmp = b->waveFreq = 0.0f;
+        b->grazed = 0;
     }
     pools->bulletFreeHead = 0;
 
@@ -42,6 +46,10 @@ int PoolTakeBullet(Pools *pools)
     b->x = b->y = b->vx = b->vy = b->radius = 0.0f;
     b->previousX = b->previousY = 0.0f;
     b->side = SIDE_PLAYER;
+    b->sprite = -1;
+    b->angle = b->spin = 0.0f;
+    b->age = b->turn = b->accel = b->waveAmp = b->waveFreq = 0.0f;
+    b->grazed = 0;
     b->active = 1;
     b->pending = 0;
     return slot;

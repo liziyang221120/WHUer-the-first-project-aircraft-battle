@@ -17,4 +17,10 @@ EnemyHit EnemyDamage(Enemy *e, int damage);
 int EnemyKindFromName(const char *name, EnemyKind *kind);
 const Enemy *EnemyFindBoss(const Pools *pools);
 
+/* 难度档：1 = 满屏弹幕（F9 压力测试），0 = 正式关卡（默认，较易）。 */
+void EnemySetHardMode(int on);
+
+/* 当前 Boss 技能名（HUD 用），无技能返回空串。 */
+const char *EnemyBossSkillName(const Enemy *e);
+
 #endif
