@@ -1,23 +1,38 @@
-# 飞机大战（整合版）
+# 飞机大战（三人整合版）
 
-> 课程项目：纵版弹幕射击，三人组队。对象池管理子弹与敌机，文本配置驱动关卡。
+> 课程项目第 23 题：纵版弹幕射击。子弹与敌机全部对象池管理，关卡由文本配置驱动，改配置即改关卡。
 
-以《三人对接手册》为接口契约整合的项目：
+当前仓库是**三人成果的合并版**：A 的玩家/对象池/子弹，B 的敌机/波次/Boss/弹幕/贴图，C 的工程骨架/界面流程/碰撞/排行榜/性能测试。
 
-- **A 的内容**（来自 `PlaneGamePracticeA.zip`，已按手册扩充到正式规模）：`player.c/.h`、`pool.c/.h`、`bullet.c/.h`
-- **库中内容**（来自 GitHub 仓库 `liziyang221120/WHUer-the-first-project-aircraft-battle`）：`enemy`、`waves`、`drops`、`collision`、`ranking`、`level`、`perf`、`editor`、`ui_text`、`main`，以及 raylib 5.5（Windows 版库和头文件）
+- 逻辑分辨率 480×640，启动时按屏幕等比放大并居中，窗口可自由拉伸
+- 敌机 4 种 + Boss，波次全部来自 `assets/levels/*.txt`
+- 我方弹池 1024、敌机池 128，全是启动时一次性预分配，运行期不 malloc/free
 
-整合原则：**字段与函数原型以《三人对接手册》为准**。库代码里与手册冲突的类型已改写为手册版本：
+## 玩法要点
 
-| 库中原名 | 手册契约名 |
-| --- | --- |
-| `BulletSide` / `EnemyType` / `CombatStats` | `Side` / `EnemyKind` / `Stats` |
-| `BulletPool` + `EnemySystem`（两套池） | 统一的 `Pools`（内含 bullets[] 与 enemies[]） |
-| `BulletSpawn` / `EnemySpawn(EnemySystem*,type,x,y,speed)` | `PoolTakeBullet` / `EnemySpawn(Pools*,kind,x,y)` |
-| 波次文件 7 列（含速度） | 手册的 6 列：秒数 类型 起始X 起始Y 数量 横向间距 |
-| `WaveLoad(waves,path,error,n)` | `WaveLoad(WaveSet*,path,bossLevel,error,errorSize)` |
+**玩家**：方向键八向移动（限制在窗口内），空格射击（可长按），三级火力 单发 → 双发 → 散弹，初始生命 4 条，受击后 2 秒无敌并闪烁。
 
-新增字段（经整合说明：`previousX/previousY`、`arrived/moveTime`、`kills/bossDefeated` 等）只用于连续碰撞、Boss 阶段和结算展示，由写入方模块维护、C 的碰撞与绘制读取，不改变手册规定的字段名与函数签名。
+**道具**（击毁敌机有 10% 概率掉落，机型决定种类；Boss 召唤出的小怪不掉普通道具）：
+
+| 道具 | 效果 | 掉落机型 |
+| --- | --- | --- |
+| 火力升级 | 火力等级 +1（最高 3 级） | 直线机 |
+| 护盾 | 抵挡一次伤害 | 蛇形机 |
+| 增加生命 | 生命 +1 | 追踪机 |
+| 清屏炸弹 | 清空全屏敌弹 | 射击机 |
+
+**限时技能**（击杀时另有 5% 概率掉落，击杀 Boss 召唤的小怪为 30%），吃到立刻生效，无需按键，右上角显示剩余秒数：
+
+| 技能 | 效果 | 持续 |
+| --- | --- | --- |
+| 疾风连射 | 射击间隔 0.18s → 0.09s | 8 秒 |
+| 时间缓流 | 敌弹速度减半 | 6 秒 |
+| 追踪羽毛 | 追加自动追踪弹 | 8 秒 |
+| 无敌金钟罩 | 完全免疫伤害 | 5 秒 |
+
+**计分**：击毁敌机得分按机型 100/150/220/300，Boss 5000；**连击** 2.5 秒内连续击破可累加，最高 20 层，每层 +10% 分数，中弹断连；**擦弹** 敌弹从判定点外 14 像素内飞过而未命中，每颗 +10 分且只计一次。
+
+**Boss**：血量 100，血条实时显示；两种常规攻击交替——散射弹幕与瞄准射击；血量降到一半进入**狂暴**（红脸、弹速与节奏加快、技能冷却缩短），并会**缩壳冲撞**与**召唤小怪**（常态每 9 秒、狂暴每 6 秒，场上小怪达 8 只时暂停召唤）。
 
 ## 编译运行
 
@@ -26,10 +41,10 @@
 ```
 .\build.cmd           调试版（-O0 -g）
 .\build.cmd release   发布版（-O2 -DNDEBUG）
-.\game.exe            运行
+.\game.exe            运行（或双击 dist\运行游戏.cmd）
 ```
 
-看到 `Build OK: game.exe` 再运行。编译器需 MinGW-w64 的 `gcc` 在 PATH 中，目标为 `x86_64-w64-mingw32`。
+看到 `Build OK: game.exe` 再运行。需要 MinGW-w64 的 `gcc` 在 PATH 中（目标 `x86_64-w64-mingw32`），raylib 已随仓库提供，无需另装。
 
 ## 按键
 
@@ -62,20 +77,35 @@
 
 六列用该机型默认速度（普通机 60、首领 100），七列以第 7 列为准（10~400）。两种写法可以混用，改完保存即可，不用改代码。
 
-类型：`LINE / SINE / CHASE / SHOOT / BOSS`。`#` 开头为注释，空行忽略。前三关为普通关（不能含 BOSS），boss.txt 为 Boss 关（恰好一条 BOSS 记录，放在最后）。编辑器保存的自定义关在 `assets/levels/custom.txt`，按 5 试玩。
+类型：`LINE / SINE / CHASE / SHOOT / BOSS`。`#` 开头为注释，空行忽略。前三关为普通关（不能含 BOSS），boss.txt 为 Boss 关（恰好一条 BOSS 记录，放在最后）。编辑器（菜单按 E）保存的自定义关在 `assets/levels/custom.txt`，按 5 试玩。
 
-进度与实测记录见 [成员C日志.md](成员C日志.md)，逐文件说明见 [文件结构说明.md](文件结构说明.md)。
+## 接口约定
+
+字段与函数原型以《三人对接手册》为准，库代码里与手册冲突的类型已统一：
+
+| 手册契约名 | 说明 |
+| --- | --- |
+| `Side` / `EnemyKind` / `Stats` | 阵营、敌机类型、统计数据 |
+| `Pools` | 统一的池，内含 `bullets[]` 与 `enemies[]` |
+| `PoolTakeBullet` / `EnemySpawn(Pools*,kind,x,y)` | 取子弹槽 / 派敌机 |
+| 波次 6 列 | 秒数 类型 起始X 起始Y 数量 横向间距（第 7 列速度可选） |
+| `WaveLoad(WaveSet*,path,bossLevel,error,errorSize)` | 关卡加载 |
+
+整合时新增的字段（`previousX/previousY`、`grazed`、`summonTimer`、`combo/maxCombo/grazes` 等）只服务于连续碰撞、擦弹连击与 Boss 阶段，由写入方模块维护，不改变手册规定的字段名与函数签名。
 
 ## 分工对应
 
 | 成员 | 文件 |
 | --- | --- |
 | A | `player.c/.h`、`pool.c/.h`、`bullet.c/.h` |
-| B | `enemy.c/.h`、`waves.c/.h`、`assets/levels/*.txt` |
+| B | `enemy.c/.h`、`waves.c/.h`、`danmaku.c/.h`、`sprites.c/.h`、`sprites_enemy.c`、`sprites_boss.c`、`sprites_internal.h`、`assets/levels/*.txt` |
 | C | `game_types.h`、`main.c`、`collision.c/.h`、`ranking.c/.h`、`drops.c/.h`、`level.c/.h`、`perf.c/.h`、`editor.c/.h`、`ui_text.c/.h`、`build.cmd` |
 
-## 排行榜与性能数据
+逐文件职责见 [文件结构说明.md](文件结构说明.md)，工作与实测记录见 [成员C日志.md](成员C日志.md)。
 
-- 榜单：`data/ranking.txt`，最多 10 条，每行 `关卡 分数 发射数 命中数 用时秒`，先写 `.tmp` 再原子替换。
-- 性能：`data/perf.csv`（F9 场景，预热 5 秒后采样 60 秒，含平均 FPS、P95、最大帧耗时与超时帧占比）。
-- 这些运行生成的文件都在 `.gitignore` 中。
+## 排行榜、性能与实测
+
+- 榜单：`data/ranking.txt`，最多 10 条，每行 `关卡 分数 发射数 命中数 用时秒`，降序，先写 `.tmp` 再原子替换，坏行自动跳过。
+- 性能：`data/perf.csv`（F9 场景：维持 220 颗活跃弹，预热 5 秒后采样 60 秒），含平均 FPS、P95、最大帧耗时、超时帧占比，并另记一列**不含垂直同步的纯计算耗时**。
+- 实测（release、2560×1600 屏、175% 缩放）：3599 帧 / 60.024 秒，平均 **59.96 FPS**，P95 16.667ms，超 16.67ms 占 **1.17%**，画面可见弹 201~298 发；纯计算耗时平均 **0.115ms**、P95 0.134ms、峰值 0.363ms——即 60 帧预算的 0.7%。
+- 这两个运行生成的文件都在 `.gitignore` 中，不进仓库。
